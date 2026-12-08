@@ -104,10 +104,11 @@ type FlywheelLedger struct {
 	TotalHotSynced     int                   `json:"total_hot_synced"`
 	TotalGateBounces   int                   `json:"total_gate_bounces,omitempty"`
 	TotalMidFlightHeal int                   `json:"total_midflight_heal,omitempty"`
-	TotalSelfOptimized int                   `json:"total_self_optimized,omitempty"`
-	LastSelfIteratedAt time.Time             `json:"last_self_iterated_at,omitempty"`
-	LastDistilledAt    time.Time             `json:"last_distilled_at,omitempty"`
-	UpdatedAt          time.Time             `json:"updated_at"`
+	TotalSelfOptimized       int                  `json:"total_self_optimized,omitempty"`
+	LastSelfIteratedAt       time.Time            `json:"last_self_iterated_at,omitempty"`
+	LastDistilledAt          time.Time            `json:"last_distilled_at,omitempty"`
+	LastEscalatedBottlenecks map[string]time.Time `json:"last_escalated_bottlenecks,omitempty"`
+	UpdatedAt                time.Time            `json:"updated_at"`
 }
 
 type LearnRequest struct {
@@ -448,9 +449,15 @@ func (r *Runtime) ObserveImplicitFeedback(channel, project, workerCode, rawText 
 		}
 	}
 
+	// Skip one-off operational directives (approvals, clarifications, worker-specific routing, temp paths)
+	// unless this is an explicit artifact quality revision.
+	if channel != "artifact_revision" && isOneOffOperationalDirective(clean) {
+		return nil
+	}
+
 	reusableCues := []string{
 		"不要", "禁止", "不能", "严禁", "必须", "一律", "统一", "所有", "每次", "以后",
-		"对齐", "保持", "避免", "先", "再", "不准", "默认", "优先", "中文", "双端", "手机",
+		"对齐", "保持", "避免", "不准", "默认", "优先", "规范", "标准", "门禁",
 	}
 	hasCue := channel == "artifact_revision" // Artifact revisions in `产物库` represent explicit quality corrections
 	if !hasCue {
@@ -517,6 +524,108 @@ func (r *Runtime) ObserveImplicitFeedback(channel, project, workerCode, rawText 
 		return nil
 	})
 	return &learned
+}
+
+// isOneOffOperationalDirective filters out transient approval/routing/clarification steers
+// (e.g. "确认批准...", "刚才那条指令是给 #59 的...", "/tmp/...") so they don't pollute long-term rules.
+func isOneOffOperationalDirective(clean string) bool {
+	hasExplicitGlobalScope := false
+	for _, g := range []string{"所有项目", "以后都", "全局", "每次都", "一律都", "统一规范"} {
+		if strings.Contains(clean, g) {
+			hasExplicitGlobalScope = true
+			break
+		}
+	}
+	if hasExplicitGlobalScope {
+		return false
+	}
+	for _, marker := range []string{
+		"确认批准", "正式批准", "老板已审阅", "拍板「", "澄清：", "刚才那条", "与你无关",
+		"请你完成当前", "立即完成后续", "请沿用此前", "继续按你原任务书",
+		"/tmp/", ".source", "wave1-", "wave2-",
+	} {
+		if strings.Contains(clean, marker) {
+			return true
+		}
+	}
+	// References a concrete worker codename like #58, #59, #60
+	for i := 0; i < len(clean)-1; i++ {
+		if clean[i] == '#' && clean[i+1] >= '0' && clean[i+1] <= '9' {
+			return true
+		}
+	}
+	return false
+}
+
+// SyncUnackedRulesToRouter batches up to maxPerPass active rules that have not yet received
+// a comprehension receipt from #00 Router (respecting a 10m per-rule cooldown) into a single notice.
+func (r *Runtime) SyncUnackedRulesToRouter(maxPerPass int) int {
+	if r.rex == nil || maxPerPass <= 0 {
+		return 0
+	}
+	st := r.Snapshot()
+	if st.Router.RexBlock == "" {
+		return 0
+	}
+	live := r.rex.LiveBlockMap()
+	if _, ok := live[st.Router.RexBlock]; !ok {
+		return 0
+	}
+
+	led := r.LoadFlywheel()
+	now := time.Now()
+	var pending []LearnedRule
+	for _, rl := range led.Rules {
+		if !rl.Enabled || rl.AutoFolded || rl.Kind == "auto_approve" || rl.RouterAckPlan != "" {
+			continue
+		}
+		if !rl.RouterSyncedAt.IsZero() && now.Sub(rl.RouterSyncedAt) < 10*time.Minute {
+			continue
+		}
+		pending = append(pending, rl)
+		if len(pending) >= maxPerPass {
+			break
+		}
+	}
+	if len(pending) == 0 {
+		return 0
+	}
+
+	var lines []string
+	var ids []string
+	for _, rl := range pending {
+		ids = append(ids, rl.ID)
+		lines = append(lines, fmt.Sprintf("- %s：%s", rl.ID, rl.RuleText))
+	}
+	msg := fmt.Sprintf(
+		"[自进化准则自动补同步 · %d 条待回执]\n%s\n请顺手逐条运行回执命令确认已领悟（无需长篇复读）：rex-hub sa flywheel ack --id <rule-id> --plan \"一句话落实方式\"",
+		len(pending), strings.Join(lines, "\n"),
+	)
+	delivered := r.tryDeliverToRouter(st.Router, msg)
+	if !delivered {
+		delivered = r.rex.SendText(st.Router.RexSession, st.Router.RexBlock, msg) == nil
+	}
+	if !delivered {
+		return 0
+	}
+
+	idSet := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		idSet[id] = true
+	}
+	_, _ = r.saveFlywheel(func(l *FlywheelLedger) error {
+		l.TotalHotSynced += len(ids)
+		for i := range l.Rules {
+			if idSet[l.Rules[i].ID] {
+				l.Rules[i].RouterSyncedAt = now
+				if l.Rules[i].RouterAckPlan == "" {
+					l.Rules[i].LastReceipt = fmt.Sprintf("%s 已自动补推至 #00 总控，等待领悟回执", now.Format("15:04:05"))
+				}
+			}
+		}
+		return nil
+	})
+	return len(ids)
 }
 
 func (r *Runtime) inferCurrentProject() string {

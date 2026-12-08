@@ -52,11 +52,7 @@ func (r *Runtime) RunAutonomousSelfOptimization(forceDistill bool) (SelfOptimiza
 	now := time.Now()
 	rep := SelfOptimizationReport{Time: now}
 
-	// 1. Heal stale zombie workers (empty RexBlock or dead pane not present in LiveBlockMap)
-	var live map[string]string
-	if r.rex != nil {
-		live = r.rex.LiveBlockMap()
-	}
+	// 1. Heal stale blockless records. The watchdog confirms and reports actual pane exits.
 	r.mu.Lock()
 	r.reloadLocked()
 	stateChanged := false
@@ -69,14 +65,7 @@ func (r *Runtime) RunAutonomousSelfOptimization(forceDistill bool) (SelfOptimiza
 		if lastT.IsZero() {
 			lastT = w.CreatedAt
 		}
-		isBlocklessStale := w.RexBlock == "" && (lastT.IsZero() || now.Sub(lastT) >= 90*time.Second)
-		isDeadPane := false
-		if w.RexBlock != "" && live != nil && len(live) > 0 {
-			if _, ok := live[w.RexBlock]; !ok && !lastT.IsZero() && now.Sub(lastT) >= 3*time.Minute {
-				isDeadPane = true
-			}
-		}
-		if isBlocklessStale || isDeadPane {
+		if w.RexBlock == "" && (lastT.IsZero() || now.Sub(lastT) >= 90*time.Second) {
 			rep.ZombiesCleaned = append(rep.ZombiesCleaned, fmt.Sprintf("%s(%s)", w.Codename, w.Role))
 			w.DecisionNeeded = ""
 			w.LastPermPrompt = ""
@@ -180,6 +169,12 @@ func (r *Runtime) RunAutonomousSelfOptimization(forceDistill bool) (SelfOptimiza
 	rep.CompactAnchorChars = len([]rune(r.BuildCompactRouterAnchor()))
 	rep.Bottlenecks = r.DiagnoseSystemBottlenecks()
 
+	// 4. Close the active RSI loop: auto-sync unacked rules and escalate recurring high bottlenecks to #00 Router
+	if r.rex != nil {
+		_ = r.SyncUnackedRulesToRouter(3)
+		_ = r.escalateHighBottlenecksToRouter(rep.Bottlenecks)
+	}
+
 	mdPath := filepath.Join(r.flywheelDir(), "SELF_ITERATION.md")
 	rep.ReportPath = mdPath
 	_ = atomicWriteFile(mdPath, []byte(r.renderSelfIterationMarkdown(rep)), 0o644)
@@ -255,11 +250,120 @@ func (r *Runtime) DiagnoseSystemBottlenecks() []BottleneckFinding {
 		})
 	}
 
+	// 4. Scan recurring runtime/collaboration faults in the last 24h (same fault >= 2x -> HIGH)
+	cutoff := time.Now().Add(-24 * time.Hour)
+	faultCounts := map[EventKind]int{}
+	faultLatest := map[EventKind]string{}
+	for _, ev := range st.Events {
+		if !ev.Time.IsZero() && ev.Time.Before(cutoff) {
+			continue
+		}
+		switch ev.Kind {
+		case EventWatchdogAlert, EventWorkerIdle, EventFailed:
+			faultCounts[ev.Kind]++
+			faultLatest[ev.Kind] = strings.TrimSpace(ev.Summary)
+		}
+	}
+	type faultSpec struct {
+		kind  EventKind
+		code  string
+		label string
+		focus string
+	}
+	for _, spec := range []faultSpec{
+		{EventWatchdogAlert, "recurring_watchdog_alert", "窗格假退出/异常告警 (watchdog_alert)", "排查并修复 watchdog_alert 重复误报或窗格异常退出根因"},
+		{EventWorkerIdle, "recurring_worker_idle", "助手空闲漏推完工回执 (worker_idle)", "排查并修复 worker_idle 完工回执漏推或状态卡死根因"},
+		{EventFailed, "recurring_worker_failed", "助手重复执行失败 (failed)", "排查并修复多助手连续执行失败的共性根因"},
+	} {
+		cnt := faultCounts[spec.kind]
+		if cnt >= 2 {
+			evidence := fmt.Sprintf("最近 24h 内发生 %d 次；最新样本：%s", cnt, truncateRunes(faultLatest[spec.kind], 90))
+			findings = append(findings, BottleneckFinding{
+				Code:           spec.code,
+				Severity:       "high",
+				Title:          fmt.Sprintf("系统协作故障「%s」24h 内重复出现 %d 次", spec.label, cnt),
+				Evidence:       evidence,
+				SuggestedPatch: fmt.Sprintf("同一故障已复现 %d 次，勿仅靠文本规则兜底；请执行 `rex-hub sa flywheel evolve --code --focus %q` 根治底层代码", cnt, spec.focus),
+			})
+		}
+	}
+
 	sort.SliceStable(findings, func(i, j int) bool {
 		rank := map[string]int{"high": 3, "medium": 2, "low": 1}
 		return rank[findings[i].Severity] > rank[findings[j].Severity]
 	})
 	return findings
+}
+
+// escalateHighBottlenecksToRouter proactively notifies #00 Router when high-severity recurring
+// bottlenecks are diagnosed (with a 30-minute per-code cooldown to avoid noise).
+func (r *Runtime) escalateHighBottlenecksToRouter(findings []BottleneckFinding) int {
+	if r.rex == nil || len(findings) == 0 {
+		return 0
+	}
+	st := r.Snapshot()
+	if st.Router.RexBlock == "" {
+		return 0
+	}
+	live := r.rex.LiveBlockMap()
+	if _, ok := live[st.Router.RexBlock]; !ok {
+		return 0
+	}
+
+	led := r.LoadFlywheel()
+	now := time.Now()
+	var due []BottleneckFinding
+	for _, b := range findings {
+		if b.Severity != "high" {
+			continue
+		}
+		if led.LastEscalatedBottlenecks != nil {
+			if last, ok := led.LastEscalatedBottlenecks[b.Code]; ok && now.Sub(last) < 30*time.Minute {
+				continue
+			}
+		}
+		due = append(due, b)
+	}
+	if len(due) == 0 {
+		return 0
+	}
+
+	var lines []string
+	for _, b := range due {
+		lines = append(lines, fmt.Sprintf("- [%s] %s（%s）→ %s", b.Code, b.Title, b.Evidence, b.SuggestedPatch))
+	}
+	msg := fmt.Sprintf(
+		"[自进化主动预警 · 同类故障重复出现]\n%s\n请按双层自进化机制主动向用户汇报并建议根治，勿等用户催问。",
+		strings.Join(lines, "\n"),
+	)
+	delivered := r.tryDeliverToRouter(st.Router, msg)
+	if !delivered {
+		delivered = r.rex.SendText(st.Router.RexSession, st.Router.RexBlock, msg) == nil
+	}
+	if !delivered {
+		return 0
+	}
+
+	_, _ = r.saveFlywheel(func(l *FlywheelLedger) error {
+		if l.LastEscalatedBottlenecks == nil {
+			l.LastEscalatedBottlenecks = map[string]time.Time{}
+		}
+		for _, b := range due {
+			l.LastEscalatedBottlenecks[b.Code] = now
+		}
+		return nil
+	})
+	return len(due)
+}
+
+// checkRecurringFaultEscalation runs a lightweight diagnostic pass to proactively alert #00 Router
+// soon after a recurring system fault hits >=2 occurrences, without waiting for the full 120-tick cycle.
+func (r *Runtime) checkRecurringFaultEscalation() {
+	if r.rex == nil {
+		return
+	}
+	findings := r.DiagnoseSystemBottlenecks()
+	_ = r.escalateHighBottlenecksToRouter(findings)
 }
 
 // resolveSelfRepoDir locates the local RexHarness source repository via REX_HARNESS_REPO

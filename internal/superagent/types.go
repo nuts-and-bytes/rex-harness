@@ -52,6 +52,7 @@ type WorkerTask struct {
 	Cwd                 string       `json:"cwd"`
 	RexSession          string       `json:"rex_session"`
 	RexBlock            string       `json:"rex_block"`
+	RexStartedAt        time.Time    `json:"rex_started_at,omitzero"`
 	Status              WorkerStatus `json:"status"`
 	Stage               string       `json:"stage"`
 	Summary             string       `json:"summary,omitempty"`
@@ -70,6 +71,7 @@ type WorkerTask struct {
 	LastMidFlightAt     time.Time    `json:"last_midflight_at,omitempty"`
 	CreatedAt           time.Time    `json:"created_at"`
 	UpdatedAt           time.Time    `json:"updated_at"`
+	SpawnRetryAt        time.Time    `json:"spawn_retry_at,omitzero"`
 	WatchdogWarned      bool         `json:"watchdog_warned,omitempty"`
 	LastPermPrompt      string       `json:"last_perm_prompt,omitempty"`
 	LastOutputHash      string       `json:"last_output_hash,omitempty"`
@@ -99,13 +101,26 @@ type PeerLink struct {
 }
 
 type BusEvent struct {
-	ID                string    `json:"id"`
-	Time              time.Time `json:"time"`
-	WorkerID          string    `json:"worker_id"`
-	Codename          string    `json:"codename"`
-	Kind              EventKind `json:"kind"`
-	Summary           string    `json:"summary"`
-	DeliveredToRouter bool      `json:"delivered_to_router"`
+	ID                string                 `json:"id"`
+	Time              time.Time              `json:"time"`
+	WorkerID          string                 `json:"worker_id"`
+	Codename          string                 `json:"codename"`
+	Kind              EventKind              `json:"kind"`
+	Summary           string                 `json:"summary"`
+	DeliveredToRouter bool                   `json:"delivered_to_router"`
+	RouterDelivery    *RouterDeliveryReceipt `json:"router_delivery,omitempty"`
+	RouterPaste       *RouterPasteAttempt    `json:"router_paste,omitempty"`
+}
+
+type RouterPasteAttempt struct {
+	Time     time.Time `json:"time"`
+	RexBlock string    `json:"rex_block"`
+}
+
+type RouterDeliveryReceipt struct {
+	Time     time.Time `json:"time"`
+	RexBlock string    `json:"rex_block"`
+	Evidence string    `json:"evidence"`
 }
 
 type State struct {

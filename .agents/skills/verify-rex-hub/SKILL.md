@@ -1,14 +1,15 @@
 ---
 name: verify-rex-hub
-description: Verify the rex-hub Super-Agent CLI and approval notices in real Rex panes on an isolated socket.
+description: Verify rex-hub delivery, queue recovery, steer, and approvals in real Rex panes on isolated sockets.
 ---
 
 ## Launch
 
-From the project root, run `go test ./...`. Then run
-`.agents/skills/verify-rex-hub/verify-approvals.sh` to build the CLI and drive
-the approval journey. Pass an absolute path to an existing build as the sole
-argument to exercise that exact binary.
+在项目根目录运行 `go test -count=1 ./...`，再按改动选择对应的隔离验收脚本。脚本默认从当前源码构建，也接受一个已构建二进制的绝对路径。
+
+- `.agents/skills/verify-rex-hub/verify-delivery.sh` 复现套接字拒绝连接、Stop 钩子入账、回执重试与送达、`--after` 补派及监督员单独重启。
+- `.agents/skills/verify-rex-hub/verify-steer.sh` 复现 Codex 压缩开始后首次回车丢失，检查只补一次、完整指令只提交一次、窗格进入 Working。
+- `.agents/skills/verify-rex-hub/verify-approvals.sh` 检查审批提醒在弹窗停留期间只送达一次，恢复后可再次送达。
 
 The harness starts a Rex server on a disposable Unix socket and runs
 `rex-hub sa supervisor start` with a separate home. Both the Router and Worker

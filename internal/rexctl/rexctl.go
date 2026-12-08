@@ -3,6 +3,7 @@ package rexctl
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -39,35 +40,74 @@ type liveBlock struct {
 	Command   string `json:"command"`
 }
 
-// LiveBlockMap returns a map of blockID -> sessionID for all currently alive Rex blocks.
-func (c *Controller) LiveBlockMap() map[string]string {
-	result := make(map[string]string)
-	out, err := c.run("ls", "--json")
+// ErrRexUnavailable means a launch stopped before the Rex request could run.
+var ErrRexUnavailable = errors.New("Rex server unavailable")
+
+func (c *Controller) listSessions() ([]liveSession, error) {
+	out, err := c.run("--autostart=false", "--timeout=3s", "ls", "--json")
 	if err != nil {
-		return result
+		return nil, err
 	}
-	var lsResp struct {
-		Sessions []liveSession `json:"sessions"`
+	var resp struct {
+		Sessions json.RawMessage `json:"sessions"`
 	}
-	if err := json.Unmarshal(out, &lsResp); err != nil {
-		return result
+	if err := json.Unmarshal(out, &resp); err != nil {
+		return nil, fmt.Errorf("parse rex session list: %w", err)
 	}
-	for _, s := range lsResp.Sessions {
-		bout, err := c.run("block", "ls", "-s", s.SessionID, "--json")
+	if resp.Sessions == nil {
+		return nil, fmt.Errorf("rex session list missing sessions field")
+	}
+	var sessions []liveSession
+	if err := json.Unmarshal(resp.Sessions, &sessions); err != nil {
+		return nil, fmt.Errorf("parse rex session list: %w", err)
+	}
+	for _, session := range sessions {
+		if session.SessionID == "" {
+			return nil, fmt.Errorf("rex session list contains an empty session ID")
+		}
+	}
+	return sessions, nil
+}
+
+// LiveBlockMap returns nil when a complete Rex pane inventory is unavailable.
+func (c *Controller) LiveBlockMap() map[string]string {
+	result, _ := c.InspectLiveBlocks()
+	return result
+}
+
+// InspectLiveBlocks reports a block-to-session map only when every listing succeeded.
+func (c *Controller) InspectLiveBlocks() (map[string]string, error) {
+	sessions, err := c.listSessions()
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]string)
+	for _, s := range sessions {
+		bout, err := c.run("--autostart=false", "--timeout=3s", "block", "ls", "-s", s.SessionID, "--json")
 		if err != nil {
-			continue
+			return nil, err
 		}
 		var bResp struct {
-			Blocks []liveBlock `json:"blocks"`
+			Blocks json.RawMessage `json:"blocks"`
 		}
 		if err := json.Unmarshal(bout, &bResp); err != nil {
-			continue
+			return nil, fmt.Errorf("parse rex block list for %s: %w", s.SessionID, err)
 		}
-		for _, b := range bResp.Blocks {
+		if bResp.Blocks == nil {
+			return nil, fmt.Errorf("rex block list for %s missing blocks field", s.SessionID)
+		}
+		var blocks []liveBlock
+		if err := json.Unmarshal(bResp.Blocks, &blocks); err != nil {
+			return nil, fmt.Errorf("parse rex block list for %s: %w", s.SessionID, err)
+		}
+		for _, b := range blocks {
+			if b.BlockID == "" {
+				return nil, fmt.Errorf("rex block list for %s contains an empty block ID", s.SessionID)
+			}
 			result[b.BlockID] = s.SessionID
 		}
 	}
-	return result
+	return result, nil
 }
 
 func (c *Controller) activeClientID() string {
@@ -208,25 +248,22 @@ func (c *Controller) OpenInNewTab(cwd string, cmdArgs []string) (string, string,
 // OpenInNamedSession ensures a Rex session with `label` exists and opens a new background tab
 // running cmdArgs in cwd WITHOUT switching the user's currently focused Rex session.
 func (c *Controller) OpenInNamedSession(label, cwd string, cmdArgs []string) (string, string, error) {
+	sessions, err := c.listSessions()
+	if err != nil {
+		return "", "", fmt.Errorf("lookup rex session %q: %w: %w", label, ErrRexUnavailable, err)
+	}
 	sessID := ""
-	if out, err := c.run("ls", "--json"); err == nil {
-		var resp struct {
-			Sessions []liveSession `json:"sessions"`
-		}
-		if json.Unmarshal(out, &resp) == nil {
-			for _, s := range resp.Sessions {
-				if s.Label == label {
-					sessID = s.SessionID
-					break
-				}
-			}
+	for _, s := range sessions {
+		if s.Label == label {
+			sessID = s.SessionID
+			break
 		}
 	}
 
 	if sessID == "" {
-		out, err := c.run("new", label, "--json")
+		out, err := c.run("--autostart=false", "new", label, "--json")
 		if err != nil {
-			return "", "", fmt.Errorf("rex new %s: %w", label, err)
+			return "", "", fmt.Errorf("rex new %s: %w", label, classifyLaunchError(err))
 		}
 		var resp struct {
 			SessionID      string `json:"session_id"`
@@ -240,7 +277,7 @@ func (c *Controller) OpenInNamedSession(label, cwd string, cmdArgs []string) (st
 		sessID = resp.SessionID
 	}
 
-	args := []string{"run", "--interactive", "--focus=false", "--json", "-s", sessID}
+	args := []string{"--autostart=false", "run", "--interactive", "--focus=false", "--json", "-s", sessID}
 	if cwd != "" {
 		if st, err := os.Stat(cwd); err == nil && st.IsDir() {
 			args = append(args, "-c", cwd)
@@ -251,16 +288,21 @@ func (c *Controller) OpenInNamedSession(label, cwd string, cmdArgs []string) (st
 
 	out, err := c.run(args...)
 	if err != nil {
-		return "", "", fmt.Errorf("rex run in %s: %w", label, err)
+		return "", "", fmt.Errorf("rex run in %s: %w", label, classifyLaunchError(err))
 	}
 	var resp struct {
 		BlockID  string   `json:"block_id"`
 		BlockIDs []string `json:"block_ids"`
 	}
-	_ = json.Unmarshal(out, &resp)
+	if err := json.Unmarshal(out, &resp); err != nil {
+		return "", "", fmt.Errorf("parse rex run response: %w", err)
+	}
 	bid := resp.BlockID
 	if bid == "" && len(resp.BlockIDs) > 0 {
 		bid = resp.BlockIDs[0]
+	}
+	if bid == "" {
+		return "", "", fmt.Errorf("rex run response missing block ID")
 	}
 	return sessID, bid, nil
 }
@@ -301,13 +343,39 @@ func (c *Controller) SmartOpenConversation(st *model.HubState, conv model.Conver
 	return sessID, blockID, false, nil
 }
 
+type rexCommandError struct {
+	args   []string
+	err    error
+	stderr string
+}
+
+func (e *rexCommandError) Error() string {
+	return fmt.Sprintf("%s: %v (%s)", strings.Join(e.args, " "), e.err, e.stderr)
+}
+
+func (e *rexCommandError) Unwrap() error { return e.err }
+
+func classifyLaunchError(err error) error {
+	var cmdErr *rexCommandError
+	var exitErr *exec.ExitError
+	// Errors from establishing the API control channel precede any creation
+	// request. A failed response after sending the request may have created a pane.
+	if errors.As(err, &cmdErr) && errors.As(err, &exitErr) && exitErr.ExitCode() == 4 {
+		if strings.Contains(cmdErr.stderr, "connecting to API control:") ||
+			strings.Contains(cmdErr.stderr, "no Rex server is running at ") {
+			return fmt.Errorf("%w: %w", ErrRexUnavailable, err)
+		}
+	}
+	return err
+}
+
 func (c *Controller) run(args ...string) ([]byte, error) {
 	cmd := exec.Command(c.rexBin, args...)
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("%s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		return nil, &rexCommandError{args: args, err: err, stderr: strings.TrimSpace(stderr.String())}
 	}
 	return out.Bytes(), nil
 }
@@ -334,20 +402,44 @@ func (c *Controller) CapturePane(sessionID, blockID string) (string, error) {
 	return string(out), nil
 }
 
-func (c *Controller) SendText(sessionID, blockID, text string) error {
+func flattenPaneText(text string) string {
 	// Flatten newlines so interactive CLIs (agy/codex/grok) don't swallow Enter in paste-mode.
 	flat := strings.ReplaceAll(text, "\r\n", " ")
 	flat = strings.ReplaceAll(flat, "\n", " ")
-	flat = strings.TrimSpace(flat)
+	return strings.TrimSpace(strings.ReplaceAll(flat, "\r", " "))
+}
+
+// PasteText enters text without pressing Enter. The caller can inspect the
+// composer before deciding whether it is safe to submit.
+func (c *Controller) PasteText(sessionID, blockID, text string) error {
+	return c.pasteFlatText(sessionID, blockID, flattenPaneText(text))
+}
+
+func (c *Controller) pasteFlatText(sessionID, blockID, flat string) error {
+	if blockID == "" {
+		return fmt.Errorf("cannot paste without an explicit Rex block")
+	}
 	if flat == "" {
 		return nil
 	}
-	args := []string{"send"}
+	args := []string{"--autostart=false", "send"}
 	if sessionID != "" {
 		args = append(args, "-s", sessionID)
 	}
-	args = append(args, "-b", blockID, flat)
-	if _, err := c.run(args...); err != nil {
+	args = append(args, "-b", blockID)
+	_, err := c.run(append(args, flat)...)
+	if cmdErr, ok := err.(*rexCommandError); ok {
+		return &rexCommandError{args: args, err: cmdErr.err, stderr: cmdErr.stderr}
+	}
+	return err
+}
+
+func (c *Controller) SendText(sessionID, blockID, text string) error {
+	flat := flattenPaneText(text)
+	if flat == "" {
+		return nil
+	}
+	if err := c.pasteFlatText(sessionID, blockID, flat); err != nil {
 		return err
 	}
 	// Codex/Agy bracketed-paste digestion needs ~450ms on long prompts before Enter registers.
@@ -468,31 +560,26 @@ func isAgentReadySnapshot(agent, snap string) bool {
 	}
 }
 
-// HasSessionLabel checks whether any live Rex session matches one of the given labels
-// using a single lightweight `rex ls --json` call (no pane captures).
-// Returns ok=false when the CLI call fails so callers do not misinterpret transient errors
-// as all sessions disappearing.
-func (c *Controller) HasSessionLabel(labels ...string) (found bool, ok bool) {
-	out, err := c.run("ls", "--json")
+// SessionLabelExists distinguishes a successful absence check from transport failures.
+func (c *Controller) SessionLabelExists(labels ...string) (bool, error) {
+	sessions, err := c.listSessions()
 	if err != nil {
-		return false, false
+		return false, err
 	}
-	var lsResp struct {
-		Sessions []liveSession `json:"sessions"`
-	}
-	if err := json.Unmarshal(out, &lsResp); err != nil {
-		return false, false
-	}
-	want := make(map[string]bool, len(labels))
-	for _, l := range labels {
-		want[l] = true
-	}
-	for _, s := range lsResp.Sessions {
-		if want[s.Label] {
-			return true, true
+	for _, s := range sessions {
+		for _, label := range labels {
+			if s.Label == label {
+				return true, nil
+			}
 		}
 	}
-	return false, true
+	return false, nil
+}
+
+// CheckConnection verifies that Rex accepts a read-only request.
+func (c *Controller) CheckConnection() error {
+	_, err := c.listSessions()
+	return err
 }
 
 func (c *Controller) ListAllPanes() []PaneInfo {

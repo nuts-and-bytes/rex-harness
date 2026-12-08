@@ -23,7 +23,7 @@ print(ss[0]['session_id'] if ss else '')
 
 if [[ -n "$EXISTING" ]]; then
   echo "Super-Agent Router 会话已在运行 ($EXISTING)，正在为你切换..."
-  rex-hub sa supervisor start >/dev/null 2>&1 || true
+  rex-hub sa supervisor start >/dev/null || true
   if [[ -n "$CLIENT" ]]; then
     rex -C "$CLIENT" do session.select session_id="$EXISTING" >/dev/null 2>&1 || true
   fi
@@ -37,7 +37,7 @@ BLK=$(echo "$NEW_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin)
 
 rex window rename -s "$SESS" "$WIN" "Router · Super-Agent" >/dev/null 2>&1 || true
 rex-hub sa register-router --agent "$AGENT" --session "$SESS" --block "$BLK" >/dev/null 2>&1 || true
-rex-hub sa supervisor start >/dev/null 2>&1 || true
+rex-hub sa supervisor start >/dev/null || true
 
 # Also pin "◎ RexHarness 中控室" right beside Router in the top tab bar
 CTRL_WIN=$(rex run -s "$SESS" --interactive --focus=false --json -- "$HOME/.local/bin/rex-hub" --control 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('window_id',''))" 2>/dev/null || true)

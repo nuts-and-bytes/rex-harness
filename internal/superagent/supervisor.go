@@ -1,11 +1,13 @@
 package superagent
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -130,127 +132,83 @@ func MeasureMemoryUsage() (totalMB float64, agentProcs int, mcpProcs int) {
 	return totalMB, agentProcs, mcpProcs
 }
 
-// IsSupervisorRunning checks whether the standalone supervisor PID is alive.
-func IsSupervisorRunning() (int, bool) {
-	data, err := os.ReadFile(DefaultSupervisorPIDPath())
-	if err != nil {
-		return 0, false
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || pid <= 0 {
-		return 0, false
-	}
-	if err := syscall.Kill(pid, 0); err != nil {
-		return 0, false
-	}
-	return pid, true
-}
-
-// StopSupervisor gracefully terminates the standalone supervisor daemon if running.
-func StopSupervisor() bool {
-	pid, alive := IsSupervisorRunning()
-	if !alive {
-		_ = os.Remove(DefaultSupervisorPIDPath())
-		return false
-	}
-	_ = syscall.Kill(pid, syscall.SIGTERM)
-	_ = os.Remove(DefaultSupervisorPIDPath())
-	return true
-}
-
-// StartSupervisorDaemon spawns `rex-hub sa supervisor run` detached in the background
-// if not already running. Returns (pid, startedNew, err).
-func StartSupervisorDaemon(exePath string) (int, bool, error) {
-	if pid, alive := IsSupervisorRunning(); alive {
-		return pid, false, nil
-	}
-	if exePath == "" {
-		var err error
-		exePath, err = os.Executable()
-		if err != nil {
-			return 0, false, err
-		}
-	}
-	logPath := filepath.Join(filepath.Dir(DefaultSupervisorPIDPath()), "supervisor.log")
-	_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
-	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return 0, false, err
-	}
-	cmd := exec.Command(exePath, "sa", "supervisor", "run")
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		_ = logFile.Close()
-		return 0, false, err
-	}
-	pid := cmd.Process.Pid
-	_ = cmd.Process.Release()
-	_ = logFile.Close()
-	return pid, true, nil
-}
-
-// RunSupervisorLoop runs the foreground loop of the lightweight pure-Go supervisor daemon.
-// It auto-exits cleanly if no `super-agent` or `superagent-workers` Rex sessions exist for 2 minutes.
+// RunSupervisorLoop services only a Rex server it has successfully queried.
 func (r *Runtime) RunSupervisorLoop() error {
-	pidPath := DefaultSupervisorPIDPath()
-	_ = os.MkdirAll(filepath.Dir(pidPath), 0o755)
-	_ = os.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())), 0o644)
-	defer os.Remove(pidPath)
+	cleanup, err := claimSupervisor()
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 
-	fmt.Printf("[%s] supervisor started pid=%d\n", time.Now().Format("2006-01-02 15:04:05"), os.Getpid())
-	defer func() {
-		if rec := recover(); rec != nil {
-			fmt.Printf("[%s] supervisor panic recovered: %v\n", time.Now().Format("2006-01-02 15:04:05"), rec)
-		}
-		fmt.Printf("[%s] supervisor exiting pid=%d\n", time.Now().Format("2006-01-02 15:04:05"), os.Getpid())
-	}()
-
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
 	ticker := time.NewTicker(SupervisorTickEvery)
 	defer ticker.Stop()
 
 	lastActiveSessionAt := time.Now()
 	memTick := 0
-
+	lastHealthError := ""
 	safeRun := func(name string, fn func()) {
 		defer func() {
 			if rec := recover(); rec != nil {
-				fmt.Printf("[%s] supervisor step %s panic: %v\n", time.Now().Format("2006-01-02 15:04:05"), name, rec)
+				fmt.Printf("[%s] supervisor step %s panic: %v\n", time.Now().Format(time.DateTime), name, rec)
 			}
 		}()
 		fn()
 	}
 
-	for {
-		// Check if super-agent or superagent-workers still exist in Rex
-		hasLiveSuper := r.hasActiveSuperAgentSessions()
-		if hasLiveSuper {
-			lastActiveSessionAt = time.Now()
-			safeRun("processCodexCompletions", r.processCodexCompletions)
-			safeRun("watchdogTick", func() { r.watchdogTick(true) })
-			safeRun("flushPendingRouterDeliveries", func() { r.flushPendingRouterDeliveries() })
-			safeRun("ProcessQueue", func() { r.ProcessQueue() })
-			safeRun("checkSwarmStallAndWakeRouter", func() { r.checkSwarmStallAndWakeRouter() })
-			safeRun("checkRouterAutoCompact", func() { r.checkRouterAutoCompact() })
-			// Sample system RAM every ~15s (every 5 ticks) to keep CPU near 0%
-			if memTick%5 == 0 {
-				safeRun("checkMemoryAndBottlenecks", func() { r.checkMemoryAndBottlenecks() })
+	for first := true; ; first = false {
+		found, probeErr := r.rex.SessionLabelExists("super-agent", "superagent-workers")
+		healthError := ""
+		if probeErr != nil {
+			healthError = probeErr.Error()
+		}
+		if first || healthError != lastHealthError {
+			if err := writeSupervisorConnection(healthError); err != nil {
+				return err
 			}
-			// Autonomous RSI self-optimization every ~6 minutes (120 ticks * 3s): heals zombie records,
-			// deduplicates/folds bloated rules, and refreshes diagnostic self-iteration report silently.
+			if healthError != "" {
+				fmt.Printf("[%s] supervisor pid=%d Rex unavailable: %s\n", time.Now().Format(time.DateTime), os.Getpid(), healthError)
+			} else {
+				fmt.Printf("[%s] supervisor pid=%d Rex connection verified\n", time.Now().Format(time.DateTime), os.Getpid())
+			}
+			lastHealthError = healthError
+		}
+
+		// Stop receipts can be committed to disk even when Rex is temporarily unreachable.
+		safeRun("processCodexCompletions", r.processCodexCompletions)
+		if probeErr != nil {
+			r.mu.Lock()
+			clear(r.workerPaneMisses)
+			r.mu.Unlock()
+			lastActiveSessionAt = time.Now()
+		} else if found {
+			lastActiveSessionAt = time.Now()
+			safeRun("flushCompletionDeliveries", r.flushCompletionDeliveries)
+			safeRun("watchdogTick", func() { r.watchdogTick(true) })
+			safeRun("flushPendingRouterDeliveries", r.flushPendingRouterDeliveries)
+			safeRun("ProcessQueue", func() { r.ProcessQueue() })
+			safeRun("checkSwarmStallAndWakeRouter", r.checkSwarmStallAndWakeRouter)
+			safeRun("checkRouterAutoCompact", r.checkRouterAutoCompact)
+			if memTick%5 == 0 {
+				safeRun("checkMemoryAndBottlenecks", r.checkMemoryAndBottlenecks)
+			}
+			if memTick%20 == 0 {
+				safeRun("checkRecurringFaultEscalation", r.checkRecurringFaultEscalation)
+			}
 			if memTick%120 == 0 {
 				safeRun("autonomousSelfOptimize", func() { _, _ = r.RunAutonomousSelfOptimization(false) })
 			}
 			memTick++
-		} else {
-			// Auto-exit when unused for 15 minutes so idle RAM stays 0
-			if time.Since(lastActiveSessionAt) >= SupervisorIdleExit {
-				fmt.Printf("[%s] supervisor idle exit after %s without active sessions\n", time.Now().Format("2006-01-02 15:04:05"), SupervisorIdleExit)
-				return nil
-			}
+		} else if time.Since(lastActiveSessionAt) >= SupervisorIdleExit {
+			return nil
 		}
-		<-ticker.C
+
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
 	}
 }
 
@@ -262,21 +220,26 @@ func (r *Runtime) checkSwarmStallAndWakeRouter() {
 	if r.rex == nil {
 		return
 	}
+	live, err := r.rex.InspectLiveBlocks()
+	if err != nil {
+		return
+	}
 	now := time.Now()
-	r.mu.RLock()
+	r.mu.Lock()
 	r.reloadLocked()
 	router := r.state.Router
 	if router.RexBlock == "" {
-		r.mu.RUnlock()
+		r.mu.Unlock()
 		return
 	}
-	activeCnt, _ := r.countActiveWorkersLocked(r.rex.LiveBlockMap())
+	activeCnt, _ := r.countActiveWorkersLocked(live)
 	if activeCnt > 0 {
-		r.mu.RUnlock()
+		r.mu.Unlock()
 		return
 	}
 	var latestDone *WorkerTask
 	var stuckQueued []string
+	inRecovery := false
 	for i := range r.state.Workers {
 		w := r.state.Workers[i]
 		if w.Status == WorkerDone && (latestDone == nil || w.UpdatedAt.After(latestDone.UpdatedAt)) {
@@ -284,13 +247,17 @@ func (r *Runtime) checkSwarmStallAndWakeRouter() {
 			latestDone = &cp
 		}
 		if w.Status == WorkerQueued {
+			if !w.SpawnRetryAt.IsZero() {
+				inRecovery = true
+				continue
+			}
 			stuckQueued = append(stuckQueued, fmt.Sprintf("%s %s（%s）", w.Codename, w.Role, w.Stage))
 		}
 	}
 	lastAlert := r.lastSwarmStallAlertAt
-	r.mu.RUnlock()
+	r.mu.Unlock()
 
-	if !lastAlert.IsZero() && now.Sub(lastAlert) < 3*time.Minute {
+	if inRecovery || (!lastAlert.IsZero() && now.Sub(lastAlert) < 3*time.Minute) {
 		return
 	}
 	// Only check when there was recent project activity (within 20m) or queued work.
@@ -327,23 +294,11 @@ func (r *Runtime) checkSwarmStallAndWakeRouter() {
 	}
 
 	msg := fmt.Sprintf("[监督破冰 · 全员空闲] %s。如果无需老板拍板，请立刻并行派发下一批助手推进，不要停在空闲状态。", reason)
-	if r.rex.SendText(router.RexSession, router.RexBlock, msg) == nil {
+	if r.tryDeliverToRouter(router, msg) {
 		r.mu.Lock()
 		r.lastSwarmStallAlertAt = now
 		r.mu.Unlock()
 	}
-}
-
-func (r *Runtime) hasActiveSuperAgentSessions() bool {
-	if r.rex == nil {
-		return false
-	}
-	found, ok := r.rex.HasSessionLabel("super-agent", "superagent-workers")
-	if !ok {
-		// Treat transient rex CLI errors as still alive to avoid premature supervisor exit.
-		return true
-	}
-	return found
 }
 
 // checkMemoryAndBottlenecks enforces RAM guardrails and flags single slow Workers
@@ -391,8 +346,8 @@ func (r *Runtime) checkMemoryAndBottlenecks() {
 	// so verification runs never leave background Chrome zombies eating RAM.
 	r.CleanupOrphanHeadlessChrome()
 
-	// Memory guardrail: actively relieve memory pressure by stopping unnecessary panes!
-	// Only notify Router when at least 2 active Workers are running (never nag when 0-1 Worker is running).
+	// Memory pressure is a signal to defer new work. Ledger status and screen
+	// inactivity cannot establish that a live pane is safe to close.
 	activeWk := 0
 	r.mu.RLock()
 	for _, w := range r.state.Workers {
@@ -401,15 +356,9 @@ func (r *Runtime) checkMemoryAndBottlenecks() {
 		}
 	}
 	r.mu.RUnlock()
-	if totalMB >= MemoryWarnThresholdMB {
-		reclaimed := r.autoRelieveMemory(r.workerApprovals)
-		if needMemWarn && activeWk >= 2 {
-			afterMB, _, _ := MeasureMemoryUsage()
-			if afterMB >= MemoryWarnThresholdMB && routerInfo.RexBlock != "" && r.rex != nil {
-				msg := fmt.Sprintf("[监督减压] 当前 Rex 内存 %.0f MB（已自动清理 %d 个不必要窗格）。建议暂缓新派发，等现有助手收尾。", afterMB, reclaimed)
-				_ = r.rex.SendText(routerInfo.RexSession, routerInfo.RexBlock, msg)
-			}
-		}
+	if needMemWarn && activeWk >= 2 && routerInfo.RexBlock != "" && r.rex != nil {
+		msg := fmt.Sprintf("[监督减压] 当前 Rex 内存 %.0f MB。建议暂缓新派发，等现有助手收尾。", totalMB)
+		_ = r.tryDeliverToRouter(routerInfo, msg)
 	}
 
 	// Bottleneck alert: nudge Router so one slow Worker never silently stalls the whole project
@@ -422,105 +371,9 @@ func (r *Runtime) checkMemoryAndBottlenecks() {
 	}
 }
 
-// AutoRelieveMemory safely stops unnecessary background processes to bring memory down:
-// 1. Closes all done/failed Worker panes;
-// 2. Closes any orphan panes in `superagent-workers` not belonging to an active Worker;
-// 3. If still above threshold, closes any silent-stalled (>8m no output) Worker pane.
-// Never touches Router (`super-agent`) or actively producing Workers.
+// AutoRelieveMemory is invoked by Control Room for tracked terminal tasks.
 func (r *Runtime) AutoRelieveMemory() int {
-	return r.autoRelieveMemory(nil)
-}
-
-func (r *Runtime) autoRelieveMemory(approvals workerApprovals) int {
-	if r.rex == nil {
-		return 0
-	}
-	reclaimed := r.GCWorkers()
-
-	// Step 2: Close orphan panes lingering in `superagent-workers`
-	r.mu.RLock()
-	activeBlocks := map[string]bool{}
-	for _, w := range r.state.Workers {
-		if (w.Status == WorkerRunning || w.Status == WorkerWaiting) && w.RexBlock != "" {
-			activeBlocks[w.RexBlock] = true
-		}
-	}
-	r.mu.RUnlock()
-
-	var orphanClosed int
-	for _, p := range r.rex.ListAllPanes() {
-		if p.SessionLabel == "superagent-workers" && p.BlockID != "" && !activeBlocks[p.BlockID] {
-			if r.rex.ClosePane(p.SessionID, p.BlockID) == nil {
-				orphanClosed++
-				reclaimed++
-				if r.canvas != nil {
-					_ = r.canvas.CloseNodeByBlock(p.BlockID)
-				}
-			}
-		}
-	}
-
-	// Step 3: If still over threshold, close any silent-stalled (>8m no output) Worker
-	afterMB, _, _ := MeasureMemoryUsage()
-	var stalledClosed []string
-	if afterMB >= MemoryWarnThresholdMB {
-		r.mu.Lock()
-		r.reloadLocked()
-		now := time.Now()
-		var toClose []WorkerTask
-		for i := range r.state.Workers {
-			w := &r.state.Workers[i]
-			if w.Status == WorkerRunning && w.RexBlock != "" && !approvals.blocked(w.ID) && !w.LastOutputAt.IsZero() && now.Sub(w.LastOutputAt) >= WorkerStallTimeout {
-				toClose = append(toClose, *w)
-				stalledClosed = append(stalledClosed, w.Codename)
-				w.Status = WorkerDone
-				w.RexBlock = ""
-				w.UpdatedAt = now
-			}
-		}
-		if len(toClose) > 0 {
-			r.saveLocked()
-		}
-		r.mu.Unlock()
-		for _, w := range toClose {
-			_ = r.rex.ClosePane(w.RexSession, w.RexBlock)
-			if r.canvas != nil {
-				_ = r.canvas.CloseNodeByBlock(w.RexBlock)
-			}
-			reclaimed++
-		}
-	}
-
-	// Step 4: Clean up any orphan headless Playwright Chrome processes left behind after verification
-	// (strictly matches `--headless` + `playwright_chromiumdev_profile`; never touches user's Chrome/Dia).
-	chromeCleaned := r.CleanupOrphanHeadlessChrome()
-	reclaimed += chromeCleaned
-
-	if orphanClosed > 0 || len(stalledClosed) > 0 || chromeCleaned > 0 {
-		var parts []string
-		if orphanClosed > 0 {
-			parts = append(parts, fmt.Sprintf("清理 %d 个孤立窗格", orphanClosed))
-		}
-		if len(stalledClosed) > 0 {
-			parts = append(parts, fmt.Sprintf("停掉静默卡住的 %s", strings.Join(stalledClosed, "、")))
-		}
-		if chromeCleaned > 0 {
-			parts = append(parts, fmt.Sprintf("回收 %d 个残留无头 Chrome", chromeCleaned))
-		}
-		note := "自动减压：" + strings.Join(parts, "，")
-		r.mu.Lock()
-		r.reloadLocked()
-		r.state.Events = append(r.state.Events, BusEvent{
-			ID:       newID("ev"),
-			Time:     time.Now(),
-			Codename: "SUPERVISOR",
-			Kind:     EventProgress,
-			Summary:  note,
-		})
-		r.saveLocked()
-		r.mu.Unlock()
-	}
-	return reclaimed
+	return r.GCWorkers() + r.CleanupOrphanHeadlessChrome()
 }
 
 // isOrphanPlaywrightChrome strictly identifies leaked Playwright headless Chrome processes.

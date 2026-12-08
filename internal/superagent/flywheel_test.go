@@ -263,3 +263,55 @@ func TestAutonomousSelfOptimizationAndSlimAnchor(t *testing.T) {
 	}
 }
 
+func TestObserveImplicitFeedbackFiltersOneOffSteers(t *testing.T) {
+	r := newTestRuntime(t)
+
+	noisyCases := []string{
+		"确认批准：请沿用此前固定了主机指纹的香港连接建立临时 SSH 别名（严格核验主机指纹，严禁使用 sudo），立即完成后续公网切换闭环",
+		"澄清：刚才那条公网切换指令是只给 #59（30篇首批上线）的，与你无关！你（#58）绝对不要碰香港公网",
+		"老板已审阅 Dia 里的 2x 对比页并拍板「清晰度可以」，正式批准上线！请你完成当前 final package replay",
+		"先拉一下最新代码再跑一下单测看看结果",
+	}
+	for _, msg := range noisyCases {
+		if got := r.ObserveImplicitFeedback("corrective_steer", "humandata-club", "#59", msg); got != nil {
+			t.Fatalf("expected one-off steer %q to be filtered out, but learned rule %+v", msg, got)
+		}
+	}
+
+	// Genuine reusable quality/workflow rules must still be learned
+	reusable := r.ObserveImplicitFeedback("corrective_steer", "humandata-club", "#60", "以后所有项目生成图解时严禁使用低清缩略图拉伸，必须直出 2x 高清资源")
+	if reusable == nil || reusable.Scope != "global" {
+		t.Fatalf("expected genuine global reusable rule to be learned, got %+v", reusable)
+	}
+}
+
+func TestDiagnoseRecurringSystemFaults(t *testing.T) {
+	r := newTestRuntime(t)
+	now := time.Now()
+	r.state.Events = []BusEvent{
+		{Time: now.Add(-10 * time.Minute), Kind: EventWatchdogAlert, Summary: "#59 窗格异常退出"},
+		{Time: now.Add(-5 * time.Minute), Kind: EventWatchdogAlert, Summary: "#60 窗格异常退出"},
+		{Time: now.Add(-3 * time.Minute), Kind: EventWorkerIdle, Summary: "#59 空闲漏推完工回执"},
+		{Time: now.Add(-2 * time.Minute), Kind: EventWorkerIdle, Summary: "#60 空闲漏推完工回执"},
+		{Time: now.Add(-30 * time.Hour), Kind: EventFailed, Summary: "old failure outside 24h"},
+		{Time: now.Add(-1 * time.Minute), Kind: EventFailed, Summary: "single recent failure"},
+	}
+	r.saveLocked()
+
+	findings := r.DiagnoseSystemBottlenecks()
+	foundCodes := map[string]BottleneckFinding{}
+	for _, f := range findings {
+		foundCodes[f.Code] = f
+	}
+	if wd, ok := foundCodes["recurring_watchdog_alert"]; !ok || wd.Severity != "high" || !strings.Contains(wd.SuggestedPatch, "evolve --code") {
+		t.Fatalf("expected high recurring_watchdog_alert finding, got %+v", findings)
+	}
+	if wi, ok := foundCodes["recurring_worker_idle"]; !ok || wi.Severity != "high" {
+		t.Fatalf("expected high recurring_worker_idle finding, got %+v", findings)
+	}
+	if _, ok := foundCodes["recurring_worker_failed"]; ok {
+		t.Fatalf("did not expect recurring_worker_failed with only 1 event inside 24h: %+v", findings)
+	}
+}
+
+

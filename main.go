@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -132,10 +131,6 @@ func runSuperAgentCLI(args []string) {
 			PeerWith:  *peer,
 			DependsOn: deps,
 			Worktree:  *worktree,
-		}
-		if res, ok := postLocalAPI("/api/sa/dispatch", req); ok {
-			fmt.Println(res)
-			return
 		}
 		wt, err := rt.DispatchWorker(req)
 		if err != nil {
@@ -313,7 +308,6 @@ func runSuperAgentCLI(args []string) {
 		fmt.Println(string(out))
 
 	case "report":
-		_, _, _ = superagent.StartSupervisorDaemon("")
 		fs := flag.NewFlagSet("report", flag.ExitOnError)
 		wid := fs.String("worker", "", "worker ID or codename")
 		kind := fs.String("kind", "progress", "progress|decision_needed|completed|failed")
@@ -341,10 +335,6 @@ func runSuperAgentCLI(args []string) {
 			Skills:    sk,
 			Summary:   *summary,
 			Artifacts: arts,
-		}
-		if res, ok := postLocalAPI("/api/sa/report", req); ok {
-			fmt.Println(res)
-			return
 		}
 		ev, err := rt.ReportEvent(req)
 		if err != nil {
@@ -476,16 +466,13 @@ func runSuperAgentCLI(args []string) {
 		wid := fs.String("worker", "", "worker ID or codename")
 		msg := fs.String("message", "", "decision or follow-up instruction")
 		_ = fs.Parse(rest)
-		payload := map[string]string{"worker_id": *wid, "message": *msg}
-		if res, ok := postLocalAPI("/api/sa/steer", payload); ok {
-			fmt.Println(res)
-			return
-		}
-		if err := rt.SteerWorker(*wid, *msg); err != nil {
-			fmt.Fprintf(os.Stderr, "steer failed: %v\n", err)
+		// Run one direct attempt. Falling back after an HTTP timeout can paste
+		// the same instruction again while the first caller is still verifying it.
+		result := rt.SteerWorker(*wid, *msg)
+		_ = json.NewEncoder(os.Stdout).Encode(result)
+		if !result.OK {
 			os.Exit(1)
 		}
-		fmt.Println(`{"ok":true}`)
 
 	case "peer":
 		fs := flag.NewFlagSet("peer", flag.ExitOnError)
@@ -565,8 +552,13 @@ func runSuperAgentCLI(args []string) {
 		default:
 			pid, alive := superagent.IsSupervisorRunning()
 			memMB, agP, mcpP := superagent.MeasureMemoryUsage()
-			fmt.Printf(`{"alive":%v,"pid":%d,"total_mem_mb":%.1f,"agent_procs":%d,"mcp_procs":%d}`+"\n",
-				alive, pid, memMB, agP, mcpP)
+			connection, verified := superagent.ReadSupervisorConnection(pid)
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
+				"alive": alive, "pid": pid, "total_mem_mb": memMB,
+				"agent_procs": agP, "mcp_procs": mcpP,
+				"rex_connected":  alive && verified && connection.Connected,
+				"rex_connection": connection,
+			})
 		}
 
 	case "runs":
@@ -613,7 +605,6 @@ func runSuperAgentCLI(args []string) {
 		fmt.Println("已保存至：" + target.ReportPath)
 
 	case "status":
-		_, _, _ = superagent.StartSupervisorDaemon("")
 		fs := flag.NewFlagSet("status", flag.ExitOnError)
 		asJSON := fs.Bool("json", false, "output JSON")
 		_ = fs.Parse(rest)
@@ -684,22 +675,6 @@ func (s *stringListFlag) Set(v string) error {
 		*s = append(*s, t)
 	}
 	return nil
-}
-
-func postLocalAPI(path string, payload any) (string, bool) {
-	body, _ := json.Marshal(payload)
-	client := &http.Client{Timeout: 4 * time.Second}
-	resp, err := client.Post("http://127.0.0.1:19420"+path, "application/json", bytes.NewReader(body))
-	if err != nil {
-		return "", false
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 400 {
-		fmt.Fprintln(os.Stderr, string(data))
-		os.Exit(1)
-	}
-	return strings.TrimSpace(string(data)), true
 }
 
 func runRosterCLI(args []string) {

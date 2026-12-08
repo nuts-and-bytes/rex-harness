@@ -296,11 +296,17 @@ func (s *Server) handleSASteer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err)
 		return
 	}
-	if err := s.sa.SteerWorker(req.WorkerID, req.Message); err != nil {
-		writeErr(w, 400, err)
+	result := s.sa.SteerWorker(req.WorkerID, req.Message)
+	if !result.OK {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(struct {
+			superagent.SteerResult
+			Error string `json:"error"`
+		}{SteerResult: result, Error: result.Message})
 		return
 	}
-	writeJSON(w, map[string]bool{"ok": true})
+	writeJSON(w, result)
 }
 
 // --- Hub Handlers ---

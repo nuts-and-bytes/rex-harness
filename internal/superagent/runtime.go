@@ -5,6 +5,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -27,6 +28,7 @@ type Runtime struct {
 	skipExternalNotify    bool
 	nextWorkerScreenCheck time.Time
 	workerApprovals       workerApprovals
+	workerPaneMisses      map[string]workerPaneMiss
 	workerIdleSince       map[string]time.Time
 	workerIdleNudged      map[string]bool
 	codexIdleTurns        map[string]codexIdleTurn
@@ -78,21 +80,33 @@ func (r *Runtime) reloadLocked() {
 	}
 }
 
-func (r *Runtime) saveLocked() {
-	_ = os.MkdirAll(filepath.Dir(r.path), 0o755)
-	r.state.Updated = time.Now()
-	r.state.Revision++
-	if len(r.state.Events) > 80 {
-		r.state.Events = r.state.Events[len(r.state.Events)-80:]
-	}
-	data, err := json.MarshalIndent(r.state, "", "  ")
-	if err != nil {
-		return
-	}
-	_ = withFileLock(r.stateLockPath(), func() error {
+func (r *Runtime) saveLocked() error {
+	err := withFileLock(r.stateLockPath(), func() error {
+		var disk State
+		if data, err := os.ReadFile(r.path); err == nil && json.Unmarshal(data, &disk) == nil {
+			if disk.RunID == r.state.RunID {
+				r.state.Events = mergeCompletionEvents(r.state.Events, disk.Events, disk.Revision > r.state.Revision)
+				if disk.LastHeartbeatAt.After(r.state.LastHeartbeatAt) {
+					r.state.LastHeartbeatAt = disk.LastHeartbeatAt
+				}
+			}
+			r.state.Revision = max(r.state.Revision, disk.Revision)
+		}
+		r.state.Updated = time.Now()
+		r.state.Revision++
+		r.state.Events = retainCompletionEvents(r.state.Events, 80)
+		data, err := json.MarshalIndent(r.state, "", "  ")
+		if err != nil {
+			return err
+		}
 		return atomicWriteFile(r.path, data, 0o644)
 	})
+	if err != nil {
+		r.load()
+		return err
+	}
 	r.syncCurrentRunLocked()
+	return nil
 }
 
 func (r *Runtime) Snapshot() State {
@@ -250,7 +264,7 @@ func (r *Runtime) countActiveWorkersLocked(live map[string]string) (total int, a
 		if ew.Status == WorkerSpawning {
 			active = true
 		} else if (ew.Status == WorkerRunning || ew.Status == WorkerWaiting) && ew.RexBlock != "" {
-			if len(live) == 0 && r.rex == nil {
+			if live == nil || workerInLaunchGrace(ew, time.Now()) {
 				active = true
 			} else if _, alive := live[ew.RexBlock]; alive {
 				active = true
@@ -356,11 +370,7 @@ func (r *Runtime) DispatchWorker(req DispatchRequest) (WorkerTask, error) {
 
 	deps := normalizeDeps(req.DependsOn)
 
-	// Reclaim any finished worker panes automatically first.
-	if r.rex != nil {
-		r.GCWorkers()
-	}
-	live := map[string]string{}
+	var live map[string]string
 	if r.rex != nil {
 		live = r.rex.LiveBlockMap()
 	}
@@ -403,18 +413,20 @@ func (r *Runtime) DispatchWorker(req DispatchRequest) (WorkerTask, error) {
 
 	// Seamless pipeline queueing when tiered concurrency cap is full or waiting on dependencies
 	canLaunch, capReason := canLaunchAgent(ag, activeCnt, agyCnt)
-	if !canLaunch || !depsReady {
+	rexUnavailable := r.rex != nil && live == nil
+	if !canLaunch || !depsReady || rexUnavailable {
 		w.Status = WorkerQueued
+		reason := capReason
 		if !depsReady {
 			w.Stage = fmt.Sprintf("等待 %s", strings.Join(deps, ","))
+			reason = fmt.Sprintf("等待前置 %s 完成后自动启动", strings.Join(deps, "、"))
+		} else if rexUnavailable {
+			w.Stage = "等待 Rex 连接恢复"
+			reason = "暂时连不上 Rex，连接恢复后自动启动"
 		} else {
 			w.Stage = "排队等待"
 		}
 		r.state.Workers = append(r.state.Workers, w)
-		reason := capReason
-		if !depsReady {
-			reason = fmt.Sprintf("等待前置 %s 完成后自动启动", strings.Join(deps, "、"))
-		}
 		r.state.Events = append(r.state.Events, BusEvent{
 			ID:       newID("ev"),
 			Time:     now,
@@ -457,7 +469,9 @@ func (r *Runtime) launchReservedWorker(w WorkerTask, depContext string, fromQueu
 
 	// Optional Swarm-style isolated git worktree so multiple coding Workers edit the same repo conflict-free.
 	launchCwd := w.Cwd
-	if w.Worktree {
+	if w.WorktreePath != "" {
+		launchCwd = w.WorktreePath
+	} else if w.Worktree {
 		if wtPath, wtBranch, wtErr := PrepareWorkerWorktree(w.Cwd, w.Codename); wtErr == nil && wtPath != "" {
 			launchCwd = wtPath
 			w.Cwd = wtPath
@@ -468,24 +482,44 @@ func (r *Runtime) launchReservedWorker(w WorkerTask, depContext string, fromQueu
 
 	sessID, blockID, err := r.rex.OpenInNamedSession("superagent-workers", launchCwd, spawnCmd)
 	if err != nil {
+		// Only retry failures known to have happened before Rex could create the pane.
+		retry := errors.Is(err, rexctl.ErrRexUnavailable)
 		r.mu.Lock()
 		r.reloadLocked()
 		for i := range r.state.Workers {
-			if r.state.Workers[i].ID == w.ID {
-				r.state.Workers[i].Status = WorkerFailed
-				r.state.Workers[i].Summary = fmt.Sprintf("启动窗口失败：%v", err)
-				r.state.Workers[i].UpdatedAt = time.Now()
-				break
+			worker := &r.state.Workers[i]
+			if worker.ID != w.ID || worker.Status != WorkerSpawning {
+				continue
 			}
+			worker.Cwd = w.Cwd
+			worker.WorktreePath = w.WorktreePath
+			worker.WorktreeBranch = w.WorktreeBranch
+			worker.UpdatedAt = time.Now()
+			if retry {
+				worker.Status = WorkerQueued
+				worker.Stage = "等待 Rex 连接恢复"
+				worker.SpawnRetryAt = worker.UpdatedAt.Add(SupervisorTickEvery)
+			} else {
+				worker.Status = WorkerFailed
+				worker.Stage = "启动窗口失败"
+				worker.Summary = fmt.Sprintf("启动窗口失败：%v", err)
+			}
+			w = *worker
+			break
 		}
 		r.saveLocked()
 		r.mu.Unlock()
+		if retry {
+			fmt.Fprintf(os.Stderr, "派发 %s 暂缓，将自动重试：%v\n", w.Codename, err)
+			return w, nil
+		}
 		return WorkerTask{}, fmt.Errorf("spawn worker in rex: %w", err)
 	}
 
 	now := time.Now()
 	w.RexSession = sessID
 	w.RexBlock = blockID
+	w.RexStartedAt = now
 	w.Status = WorkerRunning
 	w.Stage = "接单规划"
 	w.UpdatedAt = now
@@ -496,6 +530,7 @@ func (r *Runtime) launchReservedWorker(w WorkerTask, depContext string, fromQueu
 		if r.state.Workers[i].ID == w.ID {
 			r.state.Workers[i].RexSession = sessID
 			r.state.Workers[i].RexBlock = blockID
+			r.state.Workers[i].RexStartedAt = now
 			r.state.Workers[i].Cwd = w.Cwd
 			r.state.Workers[i].WorktreePath = w.WorktreePath
 			r.state.Workers[i].WorktreeBranch = w.WorktreeBranch
@@ -676,15 +711,53 @@ func (r *Runtime) CancelQueuedWorker(workerRef string) (WorkerTask, error) {
 //  2. If a concurrency slot (< MaxActiveWorkers) is available, launches the next ready queued task
 //     and passes upstream dependency summaries into its brief.
 //
-// Launches at most 1 queued Worker per tick so Mac CPU/RAM stays smooth.
+// Spaces launches out to avoid starting all Worker processes at once.
 func (r *Runtime) ProcessQueue() int {
 	if r.rex == nil {
 		return 0
 	}
-	live := r.rex.LiveBlockMap()
-	now := time.Now()
+	live, err := r.rex.InspectLiveBlocks()
+	if err != nil {
+		return 0
+	}
 
+	var tasks []queuedLaunch
+	var failedNotes []string
+	var router RouterInfo
+	// The standalone supervisor and embedded callers may race to reserve the same
+	// task. Hold a process-wide lock until the reservations reach the ledger.
+	if err := withFileLock(r.stateLockPath()+".queue", func() error {
+		tasks, failedNotes, router = r.reserveQueuedWorkers(live, time.Now())
+		return nil
+	}); err != nil {
+		fmt.Fprintf(os.Stderr, "暂时无法预约流水线派发：%v\n", err)
+		return 0
+	}
+
+	if len(failedNotes) > 0 && router.RexBlock != "" {
+		msg := fmt.Sprintf("[流水线提醒] %s。", strings.Join(failedNotes, "；"))
+		_ = r.rex.SendText(router.RexSession, router.RexBlock, msg)
+	}
+	launched := 0
+	for i, launch := range tasks {
+		if i > 0 {
+			time.Sleep(800 * time.Millisecond)
+		}
+		if w, err := r.launchReservedWorker(launch.worker, launch.depContext, true); err == nil && w.Status == WorkerRunning {
+			launched++
+		}
+	}
+	return launched
+}
+
+type queuedLaunch struct {
+	worker     WorkerTask
+	depContext string
+}
+
+func (r *Runtime) reserveQueuedWorkers(live map[string]string, now time.Time) ([]queuedLaunch, []string, RouterInfo) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.reloadLocked()
 
 	// Step 1: Fail-fast any queued task whose upstream dependency already failed
@@ -717,14 +790,13 @@ func (r *Runtime) ProcessQueue() int {
 	// Step 2: Count currently active workers (tiered: total <= 6, agy <= 2)
 	activeCnt, agyCnt := r.countActiveWorkersLocked(live)
 
-	var readyTasks []WorkerTask
-	var readyDepCtxs []string
+	var readyTasks []queuedLaunch
 	for i := range r.state.Workers {
 		if activeCnt >= MaxActiveWorkers {
 			break
 		}
 		w := &r.state.Workers[i]
-		if w.Status != WorkerQueued {
+		if w.Status != WorkerQueued || now.Before(w.SpawnRetryAt) {
 			continue
 		}
 		if ok, _ := canLaunchAgent(w.Agent, activeCnt, agyCnt); !ok {
@@ -737,8 +809,8 @@ func (r *Runtime) ProcessQueue() int {
 		w.Status = WorkerSpawning
 		w.Stage = "正在出队拉起"
 		w.UpdatedAt = now
-		readyTasks = append(readyTasks, *w)
-		readyDepCtxs = append(readyDepCtxs, depCtx)
+		w.SpawnRetryAt = time.Time{}
+		readyTasks = append(readyTasks, queuedLaunch{worker: *w, depContext: depCtx})
 		activeCnt++
 		if strings.EqualFold(w.Agent, "agy") {
 			agyCnt++
@@ -746,30 +818,10 @@ func (r *Runtime) ProcessQueue() int {
 		changed = true
 	}
 
-	routerInfo := r.state.Router
 	if changed {
 		r.saveLocked()
 	}
-	r.mu.Unlock()
-
-	if len(failedNotes) > 0 && routerInfo.RexBlock != "" {
-		msg := fmt.Sprintf("[流水线提醒] %s。", strings.Join(failedNotes, "；"))
-		_ = r.rex.SendText(routerInfo.RexSession, routerInfo.RexBlock, msg)
-	}
-
-	if len(readyTasks) == 0 {
-		return 0
-	}
-	launched := 0
-	for i, task := range readyTasks {
-		if i > 0 {
-			time.Sleep(800 * time.Millisecond)
-		}
-		if _, err := r.launchReservedWorker(task, readyDepCtxs[i], true); err == nil {
-			launched++
-		}
-	}
-	return launched
+	return readyTasks, failedNotes, r.state.Router
 }
 
 type ReportRequest struct {
@@ -803,7 +855,8 @@ func (r *Runtime) reportEvent(req ReportRequest, expectedRunningBlock string) (B
 	}
 
 	w := &r.state.Workers[idx]
-	if expectedRunningBlock != "" && (w.Status != WorkerRunning || w.RexBlock != expectedRunningBlock) {
+	canReportForPane := w.Status == WorkerRunning || (req.Kind == EventWatchdogAlert && w.Status == WorkerWaiting)
+	if expectedRunningBlock != "" && (!canReportForPane || w.RexBlock != expectedRunningBlock) {
 		r.mu.Unlock()
 		return BusEvent{}, nil
 	}
@@ -879,6 +932,10 @@ func (r *Runtime) reportEvent(req ReportRequest, expectedRunningBlock string) (B
 			return BusEvent{}, fmt.Errorf("worker not found: %s", req.WorkerID)
 		}
 		w = &r.state.Workers[idx]
+		if expectedRunningBlock != "" && (w.Status != WorkerRunning || w.RexBlock != expectedRunningBlock) {
+			r.mu.Unlock()
+			return BusEvent{}, nil
+		}
 		w.UpdatedAt = now
 		w.WatchdogWarned = false
 		if req.Stage != "" {
@@ -909,6 +966,18 @@ func (r *Runtime) reportEvent(req ReportRequest, expectedRunningBlock string) (B
 	case EventFailed:
 		w.Status = WorkerFailed
 		canvasStatus = canvas.StatusWaiting
+	case EventWatchdogAlert:
+		w.Status = WorkerFailed
+		w.WatchdogWarned = true
+		w.DecisionNeeded = ""
+		w.LastPermPrompt = ""
+		// A confirmed missing pane needs no close request. In particular, later
+		// cleanup cannot close a pane using this stale binding.
+		if expectedRunningBlock != "" {
+			w.RexBlock = ""
+			w.Stage = "窗格已退出"
+		}
+		canvasStatus = canvas.StatusWaiting
 	default:
 		w.Status = WorkerRunning
 		canvasStatus = canvas.StatusRunning
@@ -926,7 +995,10 @@ func (r *Runtime) reportEvent(req ReportRequest, expectedRunningBlock string) (B
 	routerInfo := r.state.Router
 	workerSnap := *w
 	r.state.Events = append(r.state.Events, ev)
-	r.saveLocked()
+	if err := r.saveLocked(); err != nil {
+		r.mu.Unlock()
+		return BusEvent{}, fmt.Errorf("persist worker event: %w", err)
+	}
 	r.mu.Unlock()
 
 	// Update Control Room telemetry
@@ -970,7 +1042,9 @@ func (r *Runtime) reportEvent(req ReportRequest, expectedRunningBlock string) (B
 	}
 
 	if req.Kind == EventDecisionNeeded || req.Kind == EventCompleted || req.Kind == EventFailed || req.Kind == EventWatchdogAlert || shouldNotifyProgress {
-		if routerInfo.RexBlock != "" && r.rex != nil {
+		// The supervisor verifies completion receipts and owns retries. The CLI and
+		// Stop hook can persist them even when their sandbox cannot reach Rex.
+		if req.Kind != EventCompleted && routerInfo.RexBlock != "" && r.rex != nil {
 			msg := formatRouterEventMessage(ev, workerSnap)
 			if r.tryDeliverToRouter(routerInfo, msg) {
 				r.mu.Lock()
@@ -992,11 +1066,6 @@ func (r *Runtime) reportEvent(req ReportRequest, expectedRunningBlock string) (B
 		}
 	}
 
-	// Zero-stall relay: the instant a Worker finishes or fails, immediately pull any ready
-	// downstream/queued Workers off the pipeline without waiting for the next supervisor tick.
-	if (req.Kind == EventCompleted || req.Kind == EventFailed) && r.rex != nil {
-		go r.ProcessQueue()
-	}
 	// Milestone cross-project distillation: refresh Playbooks automatically every 10 completed workers.
 	if req.Kind == EventCompleted && r.rex != nil {
 		r.mu.RLock()
@@ -1015,47 +1084,6 @@ func (r *Runtime) reportEvent(req ReportRequest, expectedRunningBlock string) (B
 	}
 
 	return ev, nil
-}
-
-// SteerWorker passes a human decision or follow-up instruction directly to the owning Worker (Fast Path)
-// and observes repeated rework friction (>=2 steers) to auto-induce a project guardrail.
-func (r *Runtime) SteerWorker(workerID, message string) error {
-	r.mu.Lock()
-	r.reloadLocked()
-	var target *WorkerTask
-	var routerInfo RouterInfo
-	routerInfo = r.state.Router
-	for i := range r.state.Workers {
-		if r.state.Workers[i].ID == workerID || strings.EqualFold(r.state.Workers[i].Codename, workerID) {
-			w := &r.state.Workers[i]
-			if (w.Status == WorkerDone || w.Status == WorkerFailed) && w.RexBlock == "" {
-				r.mu.Unlock()
-				return fmt.Errorf("%s 窗格已回收关闭，请使用 retry 或新派助手接续", w.Codename)
-			}
-			w.Status = WorkerRunning
-			w.DecisionNeeded = ""
-			w.SteerCount++
-			w.UpdatedAt = time.Now()
-			cp := *w
-			target = &cp
-			break
-		}
-	}
-	r.saveLocked()
-	r.mu.Unlock()
-
-	if target == nil {
-		return fmt.Errorf("worker not found: %s", workerID)
-	}
-	if autoRule := r.ObserveReworkFriction(*target, message); autoRule != nil && routerInfo.RexBlock != "" && r.rex != nil {
-		note := fmt.Sprintf("[自进化飞轮 · 自动纠偏] 检测到 %s 累计返工 %d 次，已自动沉淀项目防重犯门禁「%s」，后续同类助手将自动预装。",
-			target.Codename, target.SteerCount, autoRule.RuleText)
-		_ = r.tryDeliverToRouter(routerInfo, note)
-	}
-	if r.rex == nil {
-		return nil
-	}
-	return r.rex.SendText(target.RexSession, target.RexBlock, "[来自 Router 的新指令/用户决策] "+message)
 }
 
 func canonicalPairKey(a, b string) (string, string, string) {
@@ -1182,18 +1210,47 @@ func (r *Runtime) SendPeerMessage(fromID, toID, message string) (PeerLink, bool,
 // The standalone supervisor owns the notices while it is running.
 func (r *Runtime) WatchdogTick() {
 	_, supervisorAlive := IsSupervisorRunning()
-	r.watchdogTick(!supervisorAlive)
+	if !supervisorAlive {
+		r.flushCompletionDeliveries()
+		r.watchdogTick(true)
+		r.ProcessQueue()
+	}
+}
+
+const workerLaunchGrace = 20 * time.Second
+
+type workerPaneMiss struct {
+	block string
+	first time.Time
+}
+
+func workerInLaunchGrace(w WorkerTask, observedAt time.Time) bool {
+	started := w.RexStartedAt
+	if started.IsZero() {
+		started = w.UpdatedAt // Older worker records do not carry a launch timestamp.
+		if started.IsZero() {
+			started = w.CreatedAt
+		}
+	}
+	return !started.IsZero() && observedAt.Sub(started) < workerLaunchGrace
 }
 
 func (r *Runtime) watchdogTick(notifyApprovals bool) {
 	if r.rex == nil {
 		return
 	}
-	live := r.rex.LiveBlockMap()
+	observedAt := time.Now()
+	live, err := r.rex.InspectLiveBlocks()
 	r.mu.Lock()
+	if err != nil {
+		clear(r.workerPaneMisses)
+		r.mu.Unlock()
+		return
+	}
 	r.reloadLocked()
 	var exitAlerts []WorkerTask
 	var runningSnap []WorkerTask
+	misses := make(map[string]workerPaneMiss)
 	nowCheck := time.Now()
 	zombiesHealed := false
 	for i := range r.state.Workers {
@@ -1223,11 +1280,16 @@ func (r *Runtime) watchdogTick(notifyApprovals bool) {
 		}
 		liveSession, alive := live[w.RexBlock]
 		if !alive {
-			if !w.WatchdogWarned {
-				w.WatchdogWarned = true
-				w.Status = WorkerFailed
+			if workerInLaunchGrace(*w, observedAt) {
+				continue
+			}
+			miss := r.workerPaneMisses[w.ID]
+			if miss.block != w.RexBlock {
+				miss = workerPaneMiss{block: w.RexBlock, first: observedAt}
+			} else if observedAt.Sub(miss.first) >= SupervisorTickEvery {
 				exitAlerts = append(exitAlerts, *w)
 			}
+			misses[w.ID] = miss
 			continue
 		}
 		if w.Status == WorkerRunning || w.LastPermPrompt != "" {
@@ -1236,52 +1298,21 @@ func (r *Runtime) watchdogTick(notifyApprovals bool) {
 			runningSnap = append(runningSnap, pane)
 		}
 	}
-	if len(exitAlerts) > 0 || zombiesHealed {
+	r.workerPaneMisses = misses
+	if zombiesHealed {
 		r.saveLocked()
 	}
 	r.mu.Unlock()
 
 	for _, w := range exitAlerts {
-		_, _ = r.ReportEvent(ReportRequest{
+		_, _ = r.reportEvent(ReportRequest{
 			WorkerID: w.ID,
 			Kind:     EventWatchdogAlert,
 			Summary:  fmt.Sprintf("%s（%s）干活的窗口刚才自己退出了，事还没做完，要不要重新开一个接着干？", w.Role, w.Codename),
-		})
+		}, w.RexBlock)
 	}
 
-	// 0. Auto-reap completed Workers 15s after completion so their CLI + MCP servers free RAM!
-	var reapTargets []WorkerTask
-	now := time.Now()
-	r.mu.Lock()
-	r.reloadLocked()
-	for i := range r.state.Workers {
-		w := &r.state.Workers[i]
-		if w.Status == WorkerDone && w.RexBlock != "" && now.Sub(w.UpdatedAt) >= 15*time.Second {
-			reapTargets = append(reapTargets, *w)
-			w.RexBlock = ""
-			w.UpdatedAt = now
-		}
-	}
-	if len(reapTargets) > 0 {
-		for _, rw := range reapTargets {
-			r.state.Events = append(r.state.Events, BusEvent{
-				ID:       newID("ev"),
-				Time:     now,
-				WorkerID: rw.ID,
-				Codename: rw.Codename,
-				Kind:     EventProgress,
-				Summary:  fmt.Sprintf("已自动回收已完成窗口 %s，释放进程与 MCP 内存", rw.Codename),
-			})
-		}
-		r.saveLocked()
-	}
-	r.mu.Unlock()
-	for _, rw := range reapTargets {
-		_ = r.rex.ClosePane(rw.RexSession, rw.RexBlock)
-		if r.canvas != nil {
-			_ = r.canvas.CloseNodeByBlock(rw.RexBlock)
-		}
-	}
+	r.reapDeliveredWorkers()
 
 	r.watchWorkerScreens(runningSnap, notifyApprovals)
 
@@ -1647,16 +1678,20 @@ func (r *Runtime) tryDeliverToRouter(router RouterInfo, message string) bool {
 	if r.rex == nil || router.RexBlock == "" || strings.TrimSpace(message) == "" {
 		return false
 	}
-	if snap, err := r.rex.CapturePane(router.RexSession, router.RexBlock); err == nil {
-		_, compacting, _, _ := inspectRouterPromptState(snap)
-		if compacting || detectWorkerApproval(snap).fingerprint != "" {
-			return false
+	return withFileLock(r.paneInputLockPath(router.RexBlock), func() error {
+		snap, err := r.rex.CapturePane(router.RexSession, router.RexBlock)
+		if err != nil {
+			return err
 		}
-	}
-	return r.rex.SendText(router.RexSession, router.RexBlock, message) == nil
+		input := inspectPaneInput(snap)
+		if input.compacting || input.blocked || (input.ready && !input.empty()) {
+			return fmt.Errorf("router input is occupied")
+		}
+		return r.rex.SendText(router.RexSession, router.RexBlock, message)
+	}) == nil
 }
 
-// Retry completions and idle reminders while retained, and other critical events for 15 minutes.
+// Retry idle reminders while retained, and other non-completion notices for 15 minutes.
 func (r *Runtime) flushPendingRouterDeliveries() {
 	if r.rex == nil {
 		return
@@ -1675,13 +1710,13 @@ func (r *Runtime) flushPendingRouterDeliveries() {
 	}
 	var pending []BusEvent
 	for _, ev := range r.state.Events {
-		if ev.DeliveredToRouter || (ev.Time.Before(cutoff) && ev.Kind != EventCompleted && ev.Kind != EventWorkerIdle) {
+		if ev.DeliveredToRouter || ev.Kind == EventCompleted || (ev.Time.Before(cutoff) && ev.Kind != EventWorkerIdle) {
 			continue
 		}
 		if ev.Codename == "SUPERVISOR" {
 			continue
 		}
-		if ev.Kind == EventCompleted || ev.Kind == EventDecisionNeeded || ev.Kind == EventFailed ||
+		if ev.Kind == EventDecisionNeeded || ev.Kind == EventFailed ||
 			ev.Kind == EventWatchdogAlert || (ev.Kind == EventWorkerIdle && workerByID[ev.WorkerID].Status == WorkerRunning) {
 			pending = append(pending, ev)
 		}
@@ -2048,7 +2083,7 @@ func (r *Runtime) GCWorkers() int {
 	now := time.Now()
 	for i := range r.state.Workers {
 		w := &r.state.Workers[i]
-		if (w.Status == WorkerDone || w.Status == WorkerFailed) && w.RexBlock != "" {
+		if (w.Status == WorkerDone || w.Status == WorkerFailed) && w.RexBlock != "" && !w.WatchdogWarned {
 			toClose = append(toClose, *w)
 			w.RexBlock = ""
 			w.UpdatedAt = now
