@@ -82,4 +82,31 @@ func TestWorkspaceIsolationAndCrossProjectFlywheel(t *testing.T) {
 	if err != nil || archived.Status != "archived" {
 		t.Fatalf("expected archived status, got %+v err=%v", archived, err)
 	}
+
+	// 5. Fuzzy matching by prefix ("human"), substring ("data"), and initials ("hc" / "nva")
+	for _, q := range []string{"human", "data", "hc"} {
+		got, err := ResolveProject(q)
+		if err != nil || got.Slug != "humandata-club" {
+			t.Fatalf("expected fuzzy query %q to resolve humandata-club, got %+v err=%v", q, got, err)
+		}
+	}
+	if got, err := ResolveProject("nva"); err != nil || got.Slug != "new-video-app" {
+		t.Fatalf("expected initials 'nva' to resolve new-video-app, got %+v err=%v", got, err)
+	}
+
+	// 6. Auto-rename draft project after first user requirement & preserve bound conversation ID
+	draft, err := InitProjectWorkspace("", "draft-1208-1600", "agy", "")
+	if err != nil {
+		t.Fatalf("init draft failed: %v", err)
+	}
+	if _, err := BindProjectConversation(draft.Slug, "conv-xyz-123"); err != nil {
+		t.Fatalf("bind draft conv failed: %v", err)
+	}
+	renamed, err := RenameProject(draft.Slug, "podcast-studio", "中文播客制作台")
+	if err != nil || renamed.Slug != "podcast-studio" || renamed.RouterConversationID != "conv-xyz-123" {
+		t.Fatalf("expected renamed project with preserved conv ID, got %+v err=%v", renamed, err)
+	}
+	if got, err := ResolveProject("pod"); err != nil || got.Slug != "podcast-studio" {
+		t.Fatalf("expected prefix 'pod' to resolve renamed podcast-studio, got %+v err=%v", got, err)
+	}
 }

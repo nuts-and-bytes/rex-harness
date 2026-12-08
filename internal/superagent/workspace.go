@@ -260,7 +260,8 @@ func InitProjectWorkspace(dir, name, agent, description string) (ProjectMeta, er
 	return meta, err
 }
 
-// ResolveProject finds a registered project by slug, name, or directory path.
+// ResolveProject finds a registered project by exact path/slug/name, or unambiguously by
+// prefix, substring, or initials (e.g. "human", "data", "hdc" -> "humandata-club").
 func ResolveProject(target string) (ProjectMeta, error) {
 	t := strings.TrimSpace(target)
 	if t == "" {
@@ -275,7 +276,10 @@ func ResolveProject(target string) (ProjectMeta, error) {
 		}
 	}
 	slug := NormalizeProjectSlug(t)
+	low := strings.ToLower(t)
 	reg := LoadProjectRegistry()
+
+	// 1. Exact match (slug, name, dir)
 	for _, p := range reg.Projects {
 		if p.Slug == slug || strings.EqualFold(p.Name, t) || p.Dir == t {
 			if fresh, ok := LoadProjectMeta(p.Dir); ok {
@@ -284,12 +288,113 @@ func ResolveProject(target string) (ProjectMeta, error) {
 			return p, nil
 		}
 	}
-	// Also check DefaultProjectsRoot/<slug>
+	// Check DefaultProjectsRoot/<slug>
 	cand := filepath.Join(DefaultProjectsRoot(), slug)
 	if meta, ok := LoadProjectMeta(cand); ok {
 		return meta, nil
 	}
-	return ProjectMeta{}, fmt.Errorf("未找到项目工作区：%s（可用 `rex-project ls` 查看或 `rex-project new %s` 新建）", target, slug)
+
+	// 2. Prefix match on slug/name
+	var prefixHits []ProjectMeta
+	for _, p := range reg.Projects {
+		if strings.HasPrefix(strings.ToLower(p.Slug), low) || strings.HasPrefix(strings.ToLower(p.Name), low) {
+			prefixHits = append(prefixHits, p)
+		}
+	}
+	if len(prefixHits) == 1 {
+		if fresh, ok := LoadProjectMeta(prefixHits[0].Dir); ok {
+			return fresh, nil
+		}
+		return prefixHits[0], nil
+	}
+	if len(prefixHits) > 1 {
+		return ProjectMeta{}, formatAmbiguousProjectErr(t, prefixHits)
+	}
+
+	// 3. Substring or acronym/initials match (e.g. "data" or "hdc" -> "humandata-club")
+	var fuzzyHits []ProjectMeta
+	for _, p := range reg.Projects {
+		haySlug := strings.ToLower(p.Slug)
+		hayName := strings.ToLower(p.Name)
+		hayDesc := strings.ToLower(p.Description)
+		if strings.Contains(haySlug, low) || strings.Contains(hayName, low) || strings.Contains(hayDesc, low) || matchesInitials(haySlug, low) {
+			fuzzyHits = append(fuzzyHits, p)
+		}
+	}
+	if len(fuzzyHits) == 1 {
+		if fresh, ok := LoadProjectMeta(fuzzyHits[0].Dir); ok {
+			return fresh, nil
+		}
+		return fuzzyHits[0], nil
+	}
+	if len(fuzzyHits) > 1 {
+		return ProjectMeta{}, formatAmbiguousProjectErr(t, fuzzyHits)
+	}
+
+	return ProjectMeta{}, fmt.Errorf("未找到匹配「%s」的项目工作区（可用 `rex-project ls` 查看或 `rex-project new` 新建）", target)
+}
+
+func matchesInitials(slug, query string) bool {
+	if len(query) < 2 {
+		return false
+	}
+	parts := strings.FieldsFunc(slug, func(r rune) bool { return r == '-' || r == '_' || r == ' ' })
+	if len(parts) < 2 {
+		return false
+	}
+	var initials strings.Builder
+	for _, part := range parts {
+		if len(part) > 0 {
+			initials.WriteByte(part[0])
+		}
+	}
+	return strings.HasPrefix(initials.String(), query)
+}
+
+func formatAmbiguousProjectErr(query string, hits []ProjectMeta) error {
+	var items []string
+	for _, h := range hits {
+		items = append(items, h.Slug)
+	}
+	return fmt.Errorf("「%s」同时匹配到 %d 个项目：%s（请多输入几个字符以精准定位）", query, len(hits), strings.Join(items, "、"))
+}
+
+// RenameProject updates a project's slug/name/description in .rex/project.json and the global
+// registry without moving an in-use directory out from under running shells.
+func RenameProject(oldTarget, newName, newDesc string) (ProjectMeta, error) {
+	meta, err := ResolveProject(oldTarget)
+	if err != nil {
+		return ProjectMeta{}, err
+	}
+	newName = strings.TrimSpace(newName)
+	if newName == "" {
+		return ProjectMeta{}, fmt.Errorf("新项目名称不能为空")
+	}
+	oldSlug := meta.Slug
+	meta.Name = newName
+	meta.Slug = NormalizeProjectSlug(newName)
+	if strings.TrimSpace(newDesc) != "" {
+		meta.Description = strings.TrimSpace(newDesc)
+	}
+	meta.UpdatedAt = time.Now()
+	raw, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return ProjectMeta{}, err
+	}
+	if err := atomicWriteFile(filepath.Join(meta.Dir, ".rex", "project.json"), raw, 0o644); err != nil {
+		return ProjectMeta{}, err
+	}
+	_, err = saveProjectRegistry(func(reg *ProjectRegistry) error {
+		for i := range reg.Projects {
+			if reg.Projects[i].Dir == meta.Dir || reg.Projects[i].Slug == oldSlug {
+				reg.Projects[i] = meta
+				return nil
+			}
+		}
+		reg.Projects = append(reg.Projects, meta)
+		return nil
+	})
+	return meta, err
 }
 
 // SetProjectStatus updates a project's status ("active" | "archived") in both its .rex/project.json and global registry.
