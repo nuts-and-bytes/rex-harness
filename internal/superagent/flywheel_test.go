@@ -345,8 +345,11 @@ func TestProactiveDiscoveryPulseConditionsAndCooldown(t *testing.T) {
 
 	// Should fire when idle, no open todos, and last done is 6m ago
 	proj, doneID, prompt, ok := r.buildProactiveDiscoveryPrompt(now, 0, 0)
-	if !ok || proj != "humandata-club" || doneID != "w-done-60" || !strings.Contains(prompt, "自进化前瞻巡检") {
-		t.Fatalf("expected proactive discovery prompt, got ok=%v proj=%q doneID=%q prompt=%q", ok, proj, doneID, prompt)
+	if !ok || proj != "humandata-club" || doneID != "w-done-60" ||
+		!strings.Contains(prompt, "人机双向复盘") ||
+		!strings.Contains(prompt, "给老板的协同反馈") ||
+		!strings.Contains(prompt, "拓展 Know-How") {
+		t.Fatalf("expected co-evolution proactive discovery prompt, got ok=%v proj=%q doneID=%q prompt=%q", ok, proj, doneID, prompt)
 	}
 
 	// Record milestone + cooldown -> should NOT fire again for the same milestone

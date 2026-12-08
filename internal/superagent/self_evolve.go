@@ -413,15 +413,31 @@ func (r *Runtime) buildProactiveDiscoveryPrompt(now time.Time, activeCnt int, qu
 		}
 	}
 
+	projWorkers := 0
+	projSteers := 0
+	projFailed := 0
+	for _, w := range st.Workers {
+		if strings.EqualFold(strings.TrimSpace(w.Project), proj) {
+			projWorkers++
+			projSteers += w.SteerCount
+			if w.Status == WorkerFailed {
+				projFailed++
+			}
+		}
+	}
+
 	summarySnippet := truncateRunes(strings.TrimSpace(latestDone.Summary), 120)
 	if summarySnippet == "" {
 		summarySnippet = latestDone.Role
 	}
 	prompt = fmt.Sprintf(
-		"[自进化前瞻巡检 · 主动发现盲区] 项目「%s」在 %s（%s）收尾后已进入空窗（当前无待办、无在跑助手；最近交付：%s）。"+
-			"请不要停留在等待指令：先结合现有代码/线上状态或项目记忆快速审视一遍，从「① 隐性风险与边缘体验盲区（监控/回滚/遗留人工复核/移动端边界）」「② 流程复利与自动化机会（把刚跑通的做法沉淀成脚本或规范）」「③ 产品体验或价值延伸」中，"+
-			"主动向老板提出 2~3 个他可能还没想到的高价值改进点（每条只用两句话写清：发现了什么盲区 + 最小试探动作与预期收益），供老板直接回复编号拍板或忽略。",
-		proj, latestDone.Codename, latestDone.Role, summarySnippet,
+		"[自进化前瞻巡检 · 人机双向复盘] 项目「%s」在 %s（%s）收尾后已告一段落（累计 %d 个助手、返工追单 %d 次、失败 %d 次；最近交付：%s）。"+
+			"请不要被动等待，也不要写客套话；结合本轮真实对话与执行过程，主动向老板输出一份精炼的「人机双向进化复盘」，严格覆盖 3 部分："+
+			"【1. 项目换路与盲区复盘】回顾刚才走过的路径，指出 1~2 个本可以用不同方式/更短路径处理的地方、隐性盲区，以及下一次做同类事的更优打法；"+
+			"【2. 给老板的协同反馈】坦诚指出本轮老板前后指令中存在的隐性矛盾/冲突、需求描述不够清晰导致返工或偏差之处，或下达指令/拆任务方式不是最优解的地方，并给出下次更省心的指令范式；"+
+			"【3. 拓展 Know-How】补充 1~2 个与当前项目强相关、老板之前可能不知道的实战 Know-How（底层原理/工具技巧/行业成熟做法）。"+
+			"每条只用 2 句话讲透；如有值得顺手落地的小改进标出编号，供老板回编号拍板或直接忽略。",
+		proj, latestDone.Codename, latestDone.Role, projWorkers, projSteers, projFailed, summarySnippet,
 	)
 	return proj, latestDone.ID, prompt, true
 }
