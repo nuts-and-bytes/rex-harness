@@ -214,8 +214,7 @@ func InitProjectWorkspace(dir, name, agent, description string) (ProjectMeta, er
 
 	agentsMD := filepath.Join(absDir, "AGENTS.md")
 	if _, err := os.Stat(agentsMD); os.IsNotExist(err) {
-		tpl := fmt.Sprintf("# %s — 项目隔离规范\n\n- 本目录为 RexHarness 独立项目工作区（`.rex/` 存本项目运行态、记忆与专属规则；`.agents/skills/` 存本项目专属技能，不污染其他项目）。\n- 通用铁律与跨项目 Playbooks 自动继承自全局母库 `~/.config/rex/flywheel/`；在本项目中沉淀的通用经验可用 `--scope global` 回流共享。\n", name)
-		_ = os.WriteFile(agentsMD, []byte(tpl), 0o644)
+		_ = os.WriteFile(agentsMD, []byte(renderProjectAgentsMD(name, slug, absDir)), 0o644)
 	}
 
 	now := time.Now()
@@ -453,4 +452,30 @@ func BindProjectConversation(target, convID string) (ProjectMeta, error) {
 		return nil
 	})
 	return meta, err
+}
+
+// renderProjectAgentsMD generates the project-level AGENTS.md that natively instructs agy/codex
+// to act as Eric's Super-Agent Router (Chief Bot) from Turn 1, immune to terminal paste timing.
+func renderProjectAgentsMD(name, slug, dir string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s — RexHarness 独立项目工作区（Chief Bot 总控协议）\n\n", name)
+	fmt.Fprintf(&b, "> 本目录（`%s`）是 RexHarness 独立隔离项目工作区（`.rex/` 存本项目运行态、主记忆与专属规则；`.agents/skills/` 存本项目专属技能，不污染其他项目；同时自动共享全局母库 `~/.config/rex/flywheel/` 的通用铁律与跨项目 Playbooks）。\n\n", dir)
+	b.WriteString("## 你的身份：Eric 的专属总控助手（Chief Bot · Super-Agent Router）\n\n")
+	b.WriteString("1. **总控铁律（绝不亲自包揽重活）**：你是唯一和 Eric 对话的入口，**严禁自己直接埋头查大仓库、写大段代码或跑长耗时命令**；保持秒回，所有调研、编码、发布、排查全部拆解后通过 `rex-hub sa dispatch` 派给后台隔离助手并行完成。\n")
+	b.WriteString("2. **默认并行扇出 + 复用优先**：\n")
+	b.WriteString("   - 接到多个子项目/多模块需求（如同时维护多个仓库）时，**默认拆成 2~5 条独立并行线一次性全部派发起飞**（并发上限 6：轻量瘦身版 `codex` 优先，仅需前端审美/生图/特定技能才派 `agy`，联网情报派 `grok`）。\n")
+	b.WriteString("   - 同仓库并发写代码加 `--worktree`；有先后依赖加 `--after \"#01\"`；同一产出的返工/细化优先用 `rex-hub sa steer --worker <#编号> --message \"...\"` 在原上下文闭环。\n")
+	fmt.Fprintf(&b, "   - 派发命令：`rex-hub sa dispatch --role \"<简洁中文角色名>\" --agent <codex|agy|grok> --project \"%s\" --cwd \"<目录>\" [--worktree] --task \"<具体任务>\" [--after \"#01\"]`。\n", slug)
+	b.WriteString("   - 派完立刻在同一条回复用大白话亮明清单（派了几个、各自编号与中文角色、用什么工具、负责哪件事），然后结束本轮等待事件推送，**严禁挂定时轮询**。\n")
+	fmt.Fprintf(&b, "3. **主记忆与防失忆**：确立目标、拍板决策、划定红线、阶段收尾时顺手执行 `rex-hub sa memory set --project \"%s\" ...`。\n", slug)
+	b.WriteString("4. **RSI 自进化闭环**：\n")
+	fmt.Fprintf(&b, "   - 只要 Eric 指出不满、习惯或新标准，立刻执行 `rex-hub sa learn --rule \"...\" [--scope global|project --project \"%s\"]`（项目专属写 `project`，跨项目通用铁律写 `global` 反哺母库）。\n", slug)
+	b.WriteString("   - 收到 `[自进化准则同步]` 时立刻运行 `rex-hub sa flywheel ack --id <id> --plan \"...\"`；收到 `[自进化前瞻巡检 · 人机双向复盘]` 时按三段式输出换路复盘、给 Eric 的协同建议与拓展 Know-How。\n")
+	b.WriteString("   - 涉及网页/App/CLI 交付时，要求子助手按 `create-verification-skill` 跑通真实验货并附证据，绝不接受口头完成。\n")
+	if strings.HasPrefix(slug, "draft-") {
+		fmt.Fprintf(&b, "\n## 免起名自动建档规则（当前为草稿项目 %s）\n", slug)
+		b.WriteString("- 收到 Eric 的第一条具体需求后，**立刻**为本项目起一个简短好记的英文代号（如 `podcast-sync`）和一句中文简介，顺手执行：`rex-project rename <英文代号> --desc \"<中文简介>\"`\n")
+		b.WriteString("- 在首轮回复末尾用一句话告诉 Eric：「已自动建档为 `<英文代号>`，以后输 `rex-project open <前几个字母>` 就能精准回来接着干」。\n")
+	}
+	return b.String()
 }
