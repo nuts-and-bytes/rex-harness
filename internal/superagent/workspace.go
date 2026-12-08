@@ -121,10 +121,11 @@ func ActiveRouterSessionLabel() string {
 	return "super-agent"
 }
 
-// ActiveWorkersSessionLabel returns "sa-<slug>-workers" in project workspace mode, or "superagent-workers" in global mode.
+// ActiveWorkersSessionLabel returns the same "sa-<slug>" session in project workspace mode
+// so Router, Control Room, and all background workers live under one single project folder in Rex.
 func ActiveWorkersSessionLabel() string {
 	if meta, ok := ActiveProjectMeta(); ok {
-		return "sa-" + meta.Slug + "-workers"
+		return "sa-" + meta.Slug
 	}
 	return "superagent-workers"
 }

@@ -140,16 +140,17 @@ func runProjectCLI(args []string) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		// Stop this project's isolated supervisor without touching other projects
+		// Stop this project's isolated supervisor and close its Rex session (all tabs together)
 		_ = os.Setenv("REX_WORKSPACE", meta.Dir)
 		stoppedSup := superagent.StopSupervisor()
+		closedSess := killRexSessionsByLabel("sa-"+meta.Slug, "sa-"+meta.Slug+"-workers")
 		meta, err = superagent.SetProjectStatus(meta.Slug, "archived")
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "归档项目失败: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Printf("✓ 已合上并归档项目：%s（目录保留在 %s，监督员已停=%v）\n", meta.Slug, meta.Dir, stoppedSup)
-		fmt.Printf("  下次随时执行 `rex-project open %s` 原地续跑。\n", meta.Slug)
+		fmt.Printf("✓ 已合上并归档项目：%s（关闭会话=%d，监督员已停=%v，目录保留在 %s）\n", meta.Slug, closedSess, stoppedSup, meta.Dir)
+		fmt.Printf("  下次随时执行 `rex-project open %s`（或输入前几个字母）一键全部重新打开。\n", meta.Slug)
 
 	case "path":
 		target := ""
@@ -178,6 +179,37 @@ func runProjectCLI(args []string) {
 	default:
 		printProjectUsage()
 	}
+}
+
+func killRexSessionsByLabel(labels ...string) int {
+	want := make(map[string]bool, len(labels))
+	for _, l := range labels {
+		if l != "" {
+			want[l] = true
+		}
+	}
+	out, err := exec.Command("rex", "ls", "--json").Output()
+	if err != nil {
+		return 0
+	}
+	var parsed struct {
+		Sessions []struct {
+			SessionID string `json:"session_id"`
+			Label     string `json:"label"`
+		} `json:"sessions"`
+	}
+	if json.Unmarshal(out, &parsed) != nil {
+		return 0
+	}
+	killed := 0
+	for _, s := range parsed.Sessions {
+		if want[s.Label] && s.SessionID != "" {
+			if exec.Command("rex", "session", "kill", s.SessionID).Run() == nil {
+				killed++
+			}
+		}
+	}
+	return killed
 }
 
 func launchProjectSession(meta superagent.ProjectMeta, ag string) {
