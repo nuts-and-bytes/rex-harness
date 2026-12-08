@@ -465,9 +465,7 @@ func (r *Runtime) SyncRuleToConversation(ruleID string) (LearnedRule, int, error
 	}
 
 	// 2. Deliver to all matching running Workers (unless purely a Chief-Bot-only rule or auto_approve)
-	lowRule := strings.ToLower(target.RuleText)
-	isChiefOnly := strings.Contains(lowRule, "chiefbot") || strings.Contains(lowRule, "chief bot") || strings.Contains(lowRule, "总控")
-	if target.Kind != "auto_approve" && !isChiefOnly {
+	if target.Kind != "auto_approve" && !isChiefOnlyRule(target.RuleText) {
 		for _, w := range st.Workers {
 			if w.Status != WorkerRunning || w.RexBlock == "" {
 				continue
@@ -825,12 +823,21 @@ func (r *Runtime) PromoteRuleToGlobal(ruleID string) (LearnedRule, error) {
 	return updated, err
 }
 
+func isChiefOnlyRule(ruleText string) bool {
+	low := strings.ToLower(ruleText)
+	for _, kw := range []string{"chiefbot", "chief bot", "总控", "sa steer", "sa dispatch", "拆单", "并发槽位", "单助手串行包揽"} {
+		if strings.Contains(low, kw) {
+			return true
+		}
+	}
+	return false
+}
+
 func ruleMatchesWorker(rule LearnedRule, w WorkerTask) bool {
 	if !rule.Enabled || rule.AutoFolded {
 		return false
 	}
-	lowRule := strings.ToLower(rule.RuleText)
-	if strings.Contains(lowRule, "chiefbot") || strings.Contains(lowRule, "chief bot") {
+	if isChiefOnlyRule(rule.RuleText) {
 		return false
 	}
 	if rule.Scope == "project" && !strings.EqualFold(strings.TrimSpace(rule.Project), strings.TrimSpace(w.Project)) {
