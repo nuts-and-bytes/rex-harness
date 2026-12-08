@@ -312,6 +312,53 @@ func TestDiagnoseRecurringSystemFaults(t *testing.T) {
 	if _, ok := foundCodes["recurring_worker_failed"]; ok {
 		t.Fatalf("did not expect recurring_worker_failed with only 1 event inside 24h: %+v", findings)
 	}
+
+	// Setting FaultWatermarkAt to now should clear historical pre-fix recurring faults
+	_, _ = r.saveFlywheel(func(l *FlywheelLedger) error {
+		l.FaultWatermarkAt = now
+		return nil
+	})
+	postWatermark := r.DiagnoseSystemBottlenecks()
+	for _, f := range postWatermark {
+		if strings.HasPrefix(f.Code, "recurring_") {
+			t.Fatalf("expected pre-watermark recurring faults to be suppressed, got %+v", f)
+		}
+	}
 }
+
+func TestProactiveDiscoveryPulseConditionsAndCooldown(t *testing.T) {
+	r := newTestRuntime(t)
+	now := time.Now()
+	r.state.Workers = []WorkerTask{
+		{
+			ID: "w-done-60", Codename: "#60", Role: "全站Retina高清与91篇本地预演专员", Agent: "codex",
+			Project: "humandata-club", Status: WorkerDone, Summary: "518篇论文和91篇行业文章已升级，另2篇保留人工复核",
+			CreatedAt: now.Add(-20 * time.Minute), UpdatedAt: now.Add(-6 * time.Minute),
+		},
+	}
+	r.saveLocked()
+
+	// Should NOT fire if workers are still active
+	if _, _, _, ok := r.buildProactiveDiscoveryPrompt(now, 1, 0); ok {
+		t.Fatalf("expected proactive discovery not to fire while workers are active")
+	}
+
+	// Should fire when idle, no open todos, and last done is 6m ago
+	proj, doneID, prompt, ok := r.buildProactiveDiscoveryPrompt(now, 0, 0)
+	if !ok || proj != "humandata-club" || doneID != "w-done-60" || !strings.Contains(prompt, "自进化前瞻巡检") {
+		t.Fatalf("expected proactive discovery prompt, got ok=%v proj=%q doneID=%q prompt=%q", ok, proj, doneID, prompt)
+	}
+
+	// Record milestone + cooldown -> should NOT fire again for the same milestone
+	_, _ = r.saveFlywheel(func(l *FlywheelLedger) error {
+		l.LastProactiveDoneID = map[string]string{proj: doneID}
+		l.LastProactiveDiscovery = map[string]time.Time{proj: now}
+		return nil
+	})
+	if _, _, _, ok := r.buildProactiveDiscoveryPrompt(now.Add(10*time.Minute), 0, 0); ok {
+		t.Fatalf("expected proactive discovery to respect per-milestone dedup and 45m cooldown")
+	}
+}
+
 
 

@@ -195,6 +195,7 @@ func (r *Runtime) RunSupervisorLoop() error {
 			}
 			if memTick%20 == 0 {
 				safeRun("checkRecurringFaultEscalation", r.checkRecurringFaultEscalation)
+				safeRun("checkProactiveDiscoveryPulse", r.checkProactiveDiscoveryPulse)
 			}
 			if memTick%120 == 0 {
 				safeRun("autonomousSelfOptimize", func() { _, _ = r.RunAutonomousSelfOptimization(false) })

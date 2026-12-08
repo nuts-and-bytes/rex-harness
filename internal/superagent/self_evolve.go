@@ -252,6 +252,9 @@ func (r *Runtime) DiagnoseSystemBottlenecks() []BottleneckFinding {
 
 	// 4. Scan recurring runtime/collaboration faults in the last 24h (same fault >= 2x -> HIGH)
 	cutoff := time.Now().Add(-24 * time.Hour)
+	if !led.FaultWatermarkAt.IsZero() && led.FaultWatermarkAt.After(cutoff) {
+		cutoff = led.FaultWatermarkAt
+	}
 	faultCounts := map[EventKind]int{}
 	faultLatest := map[EventKind]string{}
 	for _, ev := range st.Events {
@@ -364,6 +367,123 @@ func (r *Runtime) checkRecurringFaultEscalation() {
 	}
 	findings := r.DiagnoseSystemBottlenecks()
 	_ = r.escalateHighBottlenecksToRouter(findings)
+}
+
+// buildProactiveDiscoveryPrompt decides whether the project has reached a quiet post-completion window
+// (0 active workers, 0 queued workers, OpenTodos empty, latest done worker 3m..2h ago, not yet probed
+// for this completion milestone, and global 45m cooldown satisfied) and builds a concise prompt asking
+// #00 Router to surface blind spots and next-stage opportunities the user may not have thought of.
+func (r *Runtime) buildProactiveDiscoveryPrompt(now time.Time, activeCnt int, queuedCnt int) (project string, doneID string, prompt string, ok bool) {
+	if activeCnt > 0 || queuedCnt > 0 {
+		return "", "", "", false
+	}
+	st := r.Snapshot()
+	var latestDone *WorkerTask
+	for i := range st.Workers {
+		w := st.Workers[i]
+		if w.Status == WorkerDone && (latestDone == nil || w.UpdatedAt.After(latestDone.UpdatedAt)) {
+			cp := w
+			latestDone = &cp
+		}
+	}
+	if latestDone == nil {
+		return "", "", "", false
+	}
+	proj := strings.TrimSpace(latestDone.Project)
+	if proj == "" {
+		proj = "当前项目"
+	}
+	elapsed := now.Sub(latestDone.UpdatedAt)
+	if elapsed < 3*time.Minute || elapsed > 2*time.Hour {
+		return "", "", "", false
+	}
+
+	// If there are still explicit OpenTodos, checkSwarmStallAndWakeRouter handles continuing them.
+	if pm := r.GetProjectMemory(proj); len(pm.OpenTodos) > 0 {
+		return "", "", "", false
+	}
+
+	led := r.LoadFlywheel()
+	if led.LastProactiveDoneID != nil && led.LastProactiveDoneID[proj] == latestDone.ID {
+		return "", "", "", false
+	}
+	for _, ts := range led.LastProactiveDiscovery {
+		if !ts.IsZero() && now.Sub(ts) < 45*time.Minute {
+			return "", "", "", false
+		}
+	}
+
+	summarySnippet := truncateRunes(strings.TrimSpace(latestDone.Summary), 120)
+	if summarySnippet == "" {
+		summarySnippet = latestDone.Role
+	}
+	prompt = fmt.Sprintf(
+		"[自进化前瞻巡检 · 主动发现盲区] 项目「%s」在 %s（%s）收尾后已进入空窗（当前无待办、无在跑助手；最近交付：%s）。"+
+			"请不要停留在等待指令：先结合现有代码/线上状态或项目记忆快速审视一遍，从「① 隐性风险与边缘体验盲区（监控/回滚/遗留人工复核/移动端边界）」「② 流程复利与自动化机会（把刚跑通的做法沉淀成脚本或规范）」「③ 产品体验或价值延伸」中，"+
+			"主动向老板提出 2~3 个他可能还没想到的高价值改进点（每条只用两句话写清：发现了什么盲区 + 最小试探动作与预期收益），供老板直接回复编号拍板或忽略。",
+		proj, latestDone.Codename, latestDone.Role, summarySnippet,
+	)
+	return proj, latestDone.ID, prompt, true
+}
+
+// checkProactiveDiscoveryPulse wakes an idle #00 Router once per quiet post-completion milestone
+// so Chief Bot proactively surfaces blind spots and unasked-for improvements even when todos are empty.
+func (r *Runtime) checkProactiveDiscoveryPulse() {
+	if r.rex == nil {
+		return
+	}
+	live, err := r.rex.InspectLiveBlocks()
+	if err != nil {
+		return
+	}
+	r.mu.RLock()
+	r.reloadLocked()
+	router := r.state.Router
+	activeCnt, _ := r.countActiveWorkersLocked(live)
+	queuedCnt := 0
+	for _, w := range r.state.Workers {
+		if w.Status == WorkerQueued {
+			queuedCnt++
+		}
+	}
+	r.mu.RUnlock()
+
+	if router.RexBlock == "" {
+		return
+	}
+	if _, ok := live[router.RexBlock]; !ok {
+		return
+	}
+
+	now := time.Now()
+	proj, doneID, prompt, ok := r.buildProactiveDiscoveryPrompt(now, activeCnt, queuedCnt)
+	if !ok {
+		return
+	}
+
+	routerSnap, err := r.rex.CapturePane(router.RexSession, router.RexBlock)
+	if err != nil {
+		return
+	}
+	busy, compacting, idleEmpty, _ := inspectRouterPromptState(routerSnap)
+	if busy || compacting || !idleEmpty || detectWorkerApproval(routerSnap).fingerprint != "" {
+		return
+	}
+
+	if !r.tryDeliverToRouter(router, prompt) {
+		return
+	}
+	_, _ = r.saveFlywheel(func(l *FlywheelLedger) error {
+		if l.LastProactiveDiscovery == nil {
+			l.LastProactiveDiscovery = map[string]time.Time{}
+		}
+		if l.LastProactiveDoneID == nil {
+			l.LastProactiveDoneID = map[string]string{}
+		}
+		l.LastProactiveDiscovery[proj] = now
+		l.LastProactiveDoneID[proj] = doneID
+		return nil
+	})
 }
 
 // resolveSelfRepoDir locates the local RexHarness source repository via REX_HARNESS_REPO

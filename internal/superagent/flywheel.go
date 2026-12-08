@@ -108,6 +108,9 @@ type FlywheelLedger struct {
 	LastSelfIteratedAt       time.Time            `json:"last_self_iterated_at,omitempty"`
 	LastDistilledAt          time.Time            `json:"last_distilled_at,omitempty"`
 	LastEscalatedBottlenecks map[string]time.Time `json:"last_escalated_bottlenecks,omitempty"`
+	LastProactiveDiscovery   map[string]time.Time `json:"last_proactive_discovery,omitempty"`
+	LastProactiveDoneID      map[string]string    `json:"last_proactive_done_id,omitempty"`
+	FaultWatermarkAt         time.Time            `json:"fault_watermark_at,omitempty"`
 	UpdatedAt                time.Time            `json:"updated_at"`
 }
 
