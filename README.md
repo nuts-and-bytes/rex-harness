@@ -1,15 +1,32 @@
+<div align="center">
+
 # RexHarness
 
-**中文** | [English](#english)
+**突破「5 窗格人力盯屏极限」：单入口连续对话、零 Token 纯 Go 硬门禁与三速 RSI 自进化的本地 Super-Agent 运行时**
 
-![RexHarness TUI Control Room](docs/assets/control-room.svg)
+*A local-first, terminal-native Super-Agent &amp; Three-Speed RSI Self-Evolving Runtime built in pure Go on top of Rex.*
 
-> 把本地终端变成一套**单入口对话、异构多 CLI 并行、零 Token 纯 Go 监督且越用越懂你的三速自进化（RSI）Super-Agent 运行时**。
-> A local-first, terminal-native **Super-Agent & Three-Speed RSI Self-Evolving Runtime** built in pure Go on top of Rex.
+<p>
+  <a href="docs/ARCHITECTURE.md"><strong>架构白皮书</strong></a> ·
+  <a href="docs/architecture-explorer.html"><strong>交互式架构浏览器</strong></a> ·
+  <a href="https://blog.heystone.site/posts/rexharness在本地终端跑一套会自进化的-super-agent.html"><strong>技术深度长文 ↗</strong></a> ·
+  <a href="#快速开始3-分钟跑通"><strong>3 分钟上手</strong></a> ·
+  <a href="#english"><strong>English</strong></a>
+</p>
 
-[架构白皮书](docs/ARCHITECTURE.md) · [博客深度技术解析](https://blog.heystone.site/posts/rex-harness-local-super-agent-and-rsi-flywheel) · [MIT License](LICENSE)
+<br />
 
-**已验证状态：** `go test -count=1 ./...` 全绿通过 · 已在真实生产项目中连续调度 **98+ 并发子 Agent**（单瘦身 Worker 约 `50 MB` 内存，`/compact` 记忆恢复窗口体积压缩 **97%**）。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.webp" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.webp" />
+  <img alt="RexHarness Architecture & Value Brief: Continuous Router, Zero-Token Go Fast-Path Gate, Heterogeneous ~50 MB Worktrees, and Three-Speed Self-Evolving RSI Flywheel" src="docs/assets/hero-light.webp" width="100%" />
+</picture>
+
+</div>
+
+<br />
+
+**已验证生产状态：** `go test -count=1 ./...` 全绿通过 · 已在真实多模块项目中连续调度 **98+ 并发子 Agent**（瘦身 Worker 单进程 `~50 MB` 内存，`/compact` 双层记忆回灌体积压缩 **97%**）。
 
 ---
 
@@ -28,8 +45,6 @@ DeepSeek Harness 在《Exploring Super-agent Design》中提出了一个很漂�
    - **第二速（项目内主动自纠）**：单助手包揽多模块且并发槽空闲时主动提醒拆 `--worktree` 并行；同一助手返工 ≥2 次自动生成项目防坑护栏；
    - **第三速（跨项目配方蒸馏 + 优胜劣汰 + 源码自迭代）**：从历史实战与本地模型自动蒸馏跨项目 `Playbooks` 与可执行验货脚本，按有效分只挑 **Top-4 精锐准则**预装进新项目，低效废规则自动折叠退场；甚至能拉起独立 `--worktree` 给 `RexHarness` 自己的 Go 源码写补丁跑单测（配 `.prev` 一键秒级回滚）。
 4. **反黑盒的可视化 TUI 中控室**：固定 `中控画布 · 待拍板 · 产物库 · 项目复盘 · 自进化 · 对话归类` 六大工作台，随时看清全局拓扑、一键拍板、用中文标题打开历史产物或升级为可编辑的 Open Artifacts。
-
-![RexHarness Architecture](docs/assets/architecture.svg)
 
 ---
 
@@ -127,7 +142,8 @@ rex-harness/
 │   └── provider/                    # 本地多 Agent 会话历史扫描与自动中文主题归类
 └── docs/
     ├── ARCHITECTURE.md              # 深度技术架构白皮书
-    └── assets/                      # 中控室界面与系统架构矢量图
+    ├── architecture-explorer.html   # Archify 交互式多视角架构拓扑浏览器
+    └── assets/                      # 昼/夜双色产品宣贯架构全图 (hero-light/dark.webp)
 ```
 
 ---

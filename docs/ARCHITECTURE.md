@@ -1,6 +1,12 @@
 # RexHarness 技术架构白皮书
 
-本文档详述 **RexHarness** 的内部工程实现：如何不依赖云端容器或特定模型 SDK，基于终端复用器（`Rex`）与纯 Go 守护进程构建一套**连续交互、异构多引擎并发、零 Token 确定性监督且具备三速 RSI 自进化飞轮**的本地 Super-Agent 运行时。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.webp" />
+  <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.webp" />
+  <img alt="RexHarness 产品宣贯与技术架构全图" src="assets/hero-light.webp" width="100%" />
+</picture>
+
+本文档详述 **RexHarness** 的内部工程实现：如何不依赖云端容器或特定模型 SDK，基于终端复用器（`Rex`）与纯 Go 守护进程构建一套**连续交互、异构多引擎并发、零 Token 确定性监督且具备三速 RSI 自进化飞轮**的本地 Super-Agent 运行时（配套提供单文件离线可交互视图 [`docs/architecture-explorer.html`](architecture-explorer.html)）。
 
 ---
 
