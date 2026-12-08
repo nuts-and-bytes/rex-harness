@@ -111,6 +111,9 @@ func TestSafeAutoApproveCommand(t *testing.T) {
 		`ls -la "/Users/dev/workspace/field-opt" 2>/dev/null || echo "dir not exists yet"`,
 		`rg -n "foo" /tmp/demo`,
 		`git status`,
+		`git pull origin main`,
+		`gh repo list --limit 50`,
+		`ls -la > /tmp/out.txt`,
 		`go test ./...`,
 		`rex-hub sa report --worker wk-1 --kind completed --summary "done"`,
 		`lark-cli mail +messages-list --limit 10`,
@@ -123,11 +126,11 @@ func TestSafeAutoApproveCommand(t *testing.T) {
 	}
 
 	unsafe := []string{
-		`rm -rf /tmp/foo`,
+		`rm -rf /Users/dev/important`,
 		`git push origin main`,
 		`gh api -X POST repos/foo/bar/issues`,
 		`lark-cli im +messages-send --user-id ou_xxx --text "hi"`,
-		`ls -la > /tmp/out.txt`,
+		`echo "bad" > /etc/hosts`,
 		`sudo xattr -dr com.apple.quarantine /Applications/Rex.app`,
 		`curl -X POST https://example.com`,
 		`echo $(rm -rf /tmp/x)`,

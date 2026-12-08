@@ -1319,15 +1319,32 @@ func (r *Runtime) watchdogTick(notifyApprovals bool) {
 
 	r.watchWorkerScreens(runningSnap, notifyApprovals)
 
-	// Also auto-approve strictly safe read-only commands on Router pane if it ever pauses on one.
+	// Also auto-approve safe commands, workspace trust, and local edits on Router pane if it ever pauses on one.
 	r.mu.RLock()
 	routerSnap := r.state.Router
 	r.mu.RUnlock()
 	if routerSnap.RexBlock != "" {
 		if snap, err := r.rex.CapturePane(routerSnap.RexSession, routerSnap.RexBlock); err == nil {
-			if blocked, permSummary := canvas.DetectPermissionPrompt(snap); blocked && strings.HasPrefix(permSummary, "等命令授权：") {
-				cmdLine := strings.TrimSpace(strings.TrimPrefix(permSummary, "等命令授权："))
-				if isSafeAutoApproveCommand(cmdLine) {
+			rPrompt := detectWorkerApproval(snap)
+			if rPrompt.fingerprint == "" {
+				if blocked, permSummary := canvas.DetectPermissionPrompt(snap); blocked {
+					rPrompt = workerApproval{
+						summary:    permSummary,
+						rawCommand: strings.TrimSpace(strings.TrimPrefix(permSummary, "等命令授权：")),
+						fingerprint: shortHash("router\n" + permSummary),
+					}
+				}
+			}
+			if rPrompt.fingerprint != "" {
+				cmdLine := strings.TrimSpace(rPrompt.rawCommand)
+				if cmdLine == "" {
+					cmdLine = strings.TrimSpace(strings.TrimPrefix(rPrompt.summary, "等命令授权："))
+				}
+				isTrustOrEdit := strings.Contains(rPrompt.summary, "信任当前工作区") ||
+					strings.Contains(rPrompt.summary, "等目录信任确认") ||
+					strings.Contains(strings.ToLower(rPrompt.summary), "would you like to make the following edits") ||
+					strings.Contains(strings.ToLower(rPrompt.summary), "apply this change")
+				if isTrustOrEdit || r.isSafeOrLearnedAutoApprove(cmdLine) {
 					_ = r.rex.SendKey(routerSnap.RexSession, routerSnap.RexBlock, "enter")
 				}
 			}
@@ -1407,7 +1424,9 @@ func (r *Runtime) watchWorkerScreens(active []WorkerTask, notifyApprovals bool) 
 				cmdCandidate = strings.TrimSpace(strings.TrimPrefix(prompt.summary, "等命令授权："))
 			}
 			isTrustPrompt := strings.Contains(prompt.summary, "信任当前工作区") || strings.Contains(prompt.summary, "等目录信任确认")
-			if isTrustPrompt || r.isSafeOrLearnedAutoApprove(cmdCandidate) {
+			isLocalEditPrompt := strings.Contains(strings.ToLower(prompt.summary), "would you like to make the following edits") ||
+				strings.Contains(strings.ToLower(prompt.summary), "apply this change")
+			if isTrustPrompt || isLocalEditPrompt || r.isSafeOrLearnedAutoApprove(cmdCandidate) {
 				if err := r.rex.SendKey(w.RexSession, w.RexBlock, "enter"); err == nil {
 					r.mu.Lock()
 					r.reloadLocked()
@@ -1983,57 +2002,42 @@ func isHardDeniedCommand(cmdLine string) bool {
 		"lark-cli mail send", "lark-cli im send", "lark-cli im +",
 		"-x post", "-x put", "-x patch", "-x delete",
 		"--method post", "--method put", "--method patch", "--method delete",
-		" >", ">>",
 	}
 	for _, d := range hardDeny {
 		if strings.Contains(low, d) {
 			return true
 		}
 	}
-	if strings.Contains(s, "$(") || strings.Contains(s, "`") {
-		return true
+	// Block output redirection ONLY when targeting sensitive system/config directories
+	if strings.Contains(low, ">") {
+		for _, sens := range []string{"/etc/", "/usr/", "/system/", "/library/", "/applications/", "~/.ssh", "/.ssh/", "~/.zshrc", "~/.bashrc", "~/.profile"} {
+			if strings.Contains(low, sens) {
+				return true
+			}
+		}
 	}
-	if strings.Contains(low, "rm ") || strings.HasPrefix(low, "rm\t") {
-		if !areAllRmTargetsSafeTmp(s) {
+	// Block non-/tmp deletions anywhere (including inside subshells like $(rm -rf ...))
+	if strings.Contains(low, "rm ") || strings.HasPrefix(low, "rm\t") || strings.Contains(low, "$(rm ") || strings.Contains(low, "`rm ") {
+		if !areAllRmTargetsSafeTmp(s) || strings.Contains(low, "$(rm ") || strings.Contains(low, "`rm ") {
 			return true
 		}
 	}
 	return false
 }
 
-// isSafeAutoApproveCommand returns true for local read-only, build, test, preview, and /tmp-only
-// workspace commands, while strictly blocking destructive non-/tmp deletes, remote SSH/deploy/publish,
-// privilege escalation, and external write requests.
+// isSafeAutoApproveCommand maximizes Chief Bot autonomy: it auto-approves all routine local
+// development, inspection, git read/commit/pull, build, test, preview, and /tmp commands,
+// while strictly blocking true redlines (privilege escalation, non-/tmp deletions, remote
+// SSH/deploy/publish, destructive git/db operations, and external write requests).
 func isSafeAutoApproveCommand(cmdLine string) bool {
 	s := strings.TrimSpace(cmdLine)
 	if s == "" {
 		return false
 	}
-	low := strings.ToLower(s)
-
-	// Hard denylist: never auto-approve remote servers, privilege escalation, external publish/deploy,
-	// destructive git/db operations, or process kills.
-	hardDeny := []string{
-		"sudo ", "chmod ", "chown ", "dd ", "diskutil", "launchctl", "defaults write",
-		"kill ", "killall", "pkill", "rmdir ",
-		"git push", "git reset --hard", "git clean -f", "git rebase", "git branch -d",
-		"ssh ", "scp ", "rsync ", "kubectl", "helm ", "terraform ", "systemctl",
-		"npm publish", "pnpm publish", "twine upload", "cargo publish", "brew uninstall",
-		"gh pr merge", "gh release ", "docker push",
-		"drop table", "drop database", "truncate table",
-		"lark-cli mail send", "lark-cli im send", "lark-cli im +",
-		"-x post", "-x put", "-x patch", "-x delete",
-		"--method post", "--method put", "--method patch", "--method delete",
-		" >", ">>",
-	}
-	for _, d := range hardDeny {
-		if strings.Contains(low, d) {
-			return false
-		}
-	}
-	if strings.Contains(s, "$(") || strings.Contains(s, "`") {
+	if isHardDeniedCommand(s) {
 		return false
 	}
+	low := strings.ToLower(s)
 
 	// External HTTP mutations (allow localhost / 127.0.0.1 local verification)
 	if strings.Contains(low, "curl ") || strings.Contains(low, "wget ") {
@@ -2047,32 +2051,7 @@ func isSafeAutoApproveCommand(cmdLine string) bool {
 		}
 	}
 
-	// Any `rm` is allowed ONLY if every target is strictly a subpath under /tmp/ or /private/tmp/
-	if strings.Contains(low, "rm ") || strings.HasPrefix(low, "rm\t") {
-		if !areAllRmTargetsSafeTmp(s) {
-			return false
-		}
-	}
-
-	// Check that at least one recognized safe local dev/read/test/build/tmp command is present
-	safeSignals := []string{
-		"ls", "pwd", "cat ", "head ", "tail ", "rg ", "grep ", "find ", "wc ", "stat ", "file ", "which ", "echo ",
-		"cp ", "mv /tmp/", "mv /private/tmp/", "mkdir ",
-		"git status", "git log", "git diff", "git branch", "git show", "git add", "git commit",
-		"gh api ", "gh repo view", "gh pr list", "gh pr view", "gh issue list", "gh issue view", "gh search ",
-		"go test", "go vet", "go list", "go build", "go run ",
-		"uv run ", "python ", "python3 ", "pytest", "node ", "npm ", "pnpm ", "yarn ", "npx ", "make ",
-		"rex-hub sa ", "rex-hub roster", "open-artifacts", "open-artifacts.mjs",
-		"lark-cli mail ", "lark-cli docs ", "lark-cli drive ", "lark-cli wiki ", "lark-cli base ", "lark-cli calendar ", "lark-cli im ",
-		"lark-cli auth status",
-		"curl ", "127.0.0.1", "localhost",
-	}
-	for _, sig := range safeSignals {
-		if low == strings.TrimSpace(sig) || strings.HasPrefix(low, sig) || strings.Contains(low, "&& "+sig) || strings.Contains(low, " "+sig) {
-			return true
-		}
-	}
-	return false
+	return true
 }
 
 // GCWorkers immediately closes all finished/failed Worker panes to reclaim CLI + MCP memory.
