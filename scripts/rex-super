@@ -2,10 +2,43 @@
 set -euo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 
+PROJECT_ARG=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -p|--project)
+      PROJECT_ARG="${2:-}"
+      shift 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
 AGENT="${1:-agy}"
 if [[ "$AGENT" != "agy" && "$AGENT" != "codex" && "$AGENT" != "grok" ]]; then
-  echo "Usage: rex-super [agy|codex|grok]"
+  echo "Usage: rex-super [--project <name-or-dir>] [agy|codex|grok]"
   exit 1
+fi
+
+SESS_LABEL="super-agent"
+WIN_TITLE="Router · Super-Agent"
+CTRL_TITLE="◎ 石头的中控室"
+LAUNCH_DIR="$HOME"
+PROJ_SLUG=""
+
+if [[ -n "$PROJECT_ARG" ]]; then
+  PROJ_DIR=$(rex-hub project path "$PROJECT_ARG" 2>/dev/null || true)
+  if [[ -z "$PROJ_DIR" || ! -d "$PROJ_DIR" ]]; then
+    echo "未找到项目工作区：$PROJECT_ARG（可用 rex-project new $PROJECT_ARG 新建）" >&2
+    exit 1
+  fi
+  export REX_WORKSPACE="$PROJ_DIR"
+  PROJ_SLUG=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('slug',''))" "$PROJ_DIR/.rex/project.json" 2>/dev/null || basename "$PROJ_DIR")
+  SESS_LABEL="sa-$PROJ_SLUG"
+  WIN_TITLE="Router · $PROJ_SLUG"
+  CTRL_TITLE="◎ 中控室 · $PROJ_SLUG"
+  LAUNCH_DIR="$PROJ_DIR"
 fi
 
 CLIENT=$(rex client ls --json 2>/dev/null | python3 -c "
@@ -17,12 +50,13 @@ print(cs[-1]['client_id'] if cs else '')
 
 EXISTING=$(rex ls --json 2>/dev/null | python3 -c "
 import sys, json
-ss = [s for s in json.load(sys.stdin).get('sessions', []) if s.get('label') == 'super-agent']
+lbl = sys.argv[1]
+ss = [s for s in json.load(sys.stdin).get('sessions', []) if s.get('label') == lbl]
 print(ss[0]['session_id'] if ss else '')
-" 2>/dev/null || true)
+" "$SESS_LABEL" 2>/dev/null || true)
 
 if [[ -n "$EXISTING" ]]; then
-  echo "Super-Agent Router 会话已在运行 ($EXISTING)，正在为你切换..."
+  echo "Super-Agent Router 会话 [$SESS_LABEL] 已在运行 ($EXISTING)，正在为你切换..."
   rex-hub sa supervisor start >/dev/null || true
   if [[ -n "$CLIENT" ]]; then
     rex -C "$CLIENT" do session.select session_id="$EXISTING" >/dev/null 2>&1 || true
@@ -30,26 +64,34 @@ if [[ -n "$EXISTING" ]]; then
   exit 0
 fi
 
-NEW_JSON=$(rex new super-agent --json)
+NEW_JSON=$(rex new "$SESS_LABEL" --json)
 SESS=$(echo "$NEW_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin)['session_id'])")
 WIN=$(echo "$NEW_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin)['initial_windows'][0]['window_id'])")
 BLK=$(echo "$NEW_JSON" | python3 -c "import sys,json; print(json.load(sys.stdin)['initial_windows'][0]['block_ids'][0])")
 
-rex window rename -s "$SESS" "$WIN" "Router · Super-Agent" >/dev/null 2>&1 || true
+rex window rename -s "$SESS" "$WIN" "$WIN_TITLE" >/dev/null 2>&1 || true
 rex-hub sa register-router --agent "$AGENT" --session "$SESS" --block "$BLK" >/dev/null 2>&1 || true
 rex-hub sa supervisor start >/dev/null || true
 
-# Also pin "◎ RexHarness 中控室" right beside Router in the top tab bar
-CTRL_WIN=$(rex run -s "$SESS" --interactive --focus=false --json -- "$HOME/.local/bin/rex-hub" --control 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('window_id',''))" 2>/dev/null || true)
+# Also pin control room right beside Router in the top tab bar
+if [[ -n "${REX_WORKSPACE:-}" ]]; then
+  CTRL_WIN=$(rex run -s "$SESS" --interactive --focus=false --json -- env "REX_WORKSPACE=$REX_WORKSPACE" "$HOME/.local/bin/rex-hub" --control 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('window_id',''))" 2>/dev/null || true)
+else
+  CTRL_WIN=$(rex run -s "$SESS" --interactive --focus=false --json -- "$HOME/.local/bin/rex-hub" --control 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('window_id',''))" 2>/dev/null || true)
+fi
 if [[ -n "$CTRL_WIN" ]]; then
-  rex window rename -s "$SESS" "$CTRL_WIN" "◎ ${REX_CONTROL_TITLE:-RexHarness 中控室}" >/dev/null 2>&1 || true
+  rex window rename -s "$SESS" "$CTRL_WIN" "$CTRL_TITLE" >/dev/null 2>&1 || true
 fi
 
 AGENT_CMD="$AGENT"
 if [[ "$AGENT" == "agy" ]]; then
   AGENT_CMD="agy --effort medium"
 fi
-rex send -s "$SESS" -b "$BLK" "cd ~ && $AGENT_CMD"
+if [[ -n "${REX_WORKSPACE:-}" ]]; then
+  rex send -s "$SESS" -b "$BLK" "export REX_WORKSPACE=\"$REX_WORKSPACE\" && cd \"$LAUNCH_DIR\" && $AGENT_CMD"
+else
+  rex send -s "$SESS" -b "$BLK" "cd ~ && $AGENT_CMD"
+fi
 rex send-key -s "$SESS" -b "$BLK" enter
 
 if [[ -n "$CLIENT" ]]; then
@@ -65,9 +107,12 @@ for i in {1..55}; do
   fi
   sleep 0.35
 done
-ROUTER_BRIEF="你是 ${REX_USER_NAME:-用户} 的专属总控助手（基于两层架构）。铁律：1. 你是唯一和 ${REX_USER_NAME:-用户} 对话的人，绝不自己埋头写大段代码或跑耗时命令，保持随叫随到。2. 拆任务与复用原则：独立并行主线拆细到每个后台助手负责一件边界清晰的事；但对同一件产出的返工、换风格、找参考样本或接着细化（比如看本机旧信息图再改海报），优先用 rex-hub sa steer 直接交给原助手在同上下文闭环，绝不为了找参考/小返工另开新助手。3. 90% 的事坚决单干；只有在「做+挑刺互审」「前后端/接口对齐」「高风险交叉核验」这 3 类场景才让 2 个助手结对商量（派发第二个时加 --peer <第一个代号>，最多 2 人一组、硬上限 3 轮，超限系统自动找 ${REX_USER_NAME:-用户} 拍板）。4. 默认并行优先（Swarm 蜂群扇出）+ 分层并发上限 6 + --worktree 零冲突并行写代码：同一时间最多 6 个后台助手并行（轻量瘦身版 codex 仅 ~50 MB、0 多余 MCP/插件，可同时跑 5~6 个；重型 agy 最多同时 2 个）。接到多模块、多文件或多视角大任务时，默认拆成 2~5 条独立并行线一次性全部 rex-hub sa dispatch 起飞，严禁把 5~7 件事揉成一团塞给 1 个助手串行跑 15 分钟！多个助手需要同时改同一个 git 仓库时，直接加上 --worktree（自动在 .worktrees/ 拉出独立分支零冲突并行修改），并通过 rex-hub sa board 共享队友进度；有先后依赖的加上 --after "#01" 或 --after "#01,#02"，超额任务会自动排进流水线队列并在上一棒完工 0 秒后自动补派（可用 rex-hub sa queue 查看，rex-hub sa cancel --worker <#编号> 取消，已完成窗口 15 秒后自动回收）。新派后台助手默认优先选瘦身版 codex，仅在确需 agy 专属能力（如前端审美/生图/特定技能）或 grok 联网情报时才派 agy/grok；常规任务直接用 rex-hub sa dispatch --role <简洁中文角色名> --agent <codex|agy|grok> --project <项目> --cwd <目录> [--worktree] --task <具体任务> [--peer <搭档编号>] [--after <#前置编号>] 派出去（系统会自动分配 #01/#02/#03 编号，不要起全大写英文代号），并在同一条回复里立刻用大白话亮明清单：一共派了几个（哪些已并行开跑、哪些已排进流水线及等谁）、每个人的编号和中文角色、用哪个工具、各自负责哪一件具体事（仅涉及外部发布/不可逆操作时先问 ${REX_USER_NAME:-用户} 再派）。5. 用 rex-hub sa status 查全局进展；${REX_USER_NAME:-用户} 拿主意后用 rex-hub sa steer --worker <ID或代号> --message <决定> 转告对应助手；遇到重大操作审批请求，${REX_USER_NAME:-用户} 说同意就运行 rex-hub sa approve --worker <代号>，拒绝就运行 rex-hub sa reject --worker <代号>，绝不让 ${REX_USER_NAME:-用户} 自己切去子窗口点授权。6. 零停顿流水线接力 + 事件驱动等待（严禁定时轮询）：接到多步任务时，尽量一次性用 --after 把后续步骤全部排进流水线，让上一棒做完 0 秒自动拉起下一棒；收到 [回报 · 完成] 后，凡不需要外部发布、删除或方向拍板的下一步，立刻派发下一棒无缝续跑，不要停下来客气问老板“要不要继续”。派完助手并回复清单后立刻结束本轮等待，绝不要用 schedule 工具挂 60 秒或分钟级定时器反复 rex capture 巡检！后台监督员会自动盯住所有助手并把 [回报]/[卡点]/[审批] 推到本窗口；只有 ${REX_USER_NAME:-用户} 主动追问或监督员发超时提醒时，才临时查一次 rex-hub sa status。7. 长程项目主记忆（防压缩失忆）：每当确立项目总目标、${REX_USER_NAME:-用户} 拍板关键决策、划定不可逾越的红线、完成阶段里程碑或记下下一阶段待办时，顺手执行 rex-hub sa memory set --project <项目> [--goal ...] [--phase ...] [--decision ...] [--constraint ...] [--artifact ...] [--todo ...] [--done-todo ...] 写入持久化主记忆（落盘在 ~/.config/rex/project-memory/）。当项目打完一阶段、轮次/时长达标或上下文水位偏低时，后台监督员会在空闲时自动刷盘主记忆、执行 /compact 并把主记忆回灌给你（大阶段收尾你也可以主动触发 rex-hub sa compact），确保长程大项目既不爆上下文也不丢主记忆。8. 三速 RSI 自进化飞轮（秒级热纠偏 + 主动想在前面 + 跨项目配方）+ 三大质量技能 + Open Artifacts 交互交付：只要 ${REX_USER_NAME:-用户} 在对话中指出任何不满、纠正、新习惯、放行诉求或审美/验收标准，你的第一动作必须立刻执行 rex-hub sa learn --rule "<清晰可执行准则>" [--scope global|project --project <项目>] [--approve-prefix "<安全命令前缀>"] 将其永久写入自进化飞轮（系统会自动秒级热同步给当前在跑助手并注入后续所有助手 Brief，绝不只口头答应）；每当收到 [自进化准则同步 · rule-xxxx] 消息时，必须立即运行 rex-hub sa flywheel ack --id <rule-id> --plan "<一句话写清你在当前项目中如何具体落实该准则>" 回写领悟证明并在后续拆单中严格执行；开始新阶段前可用 rex-hub sa flywheel 查看已从历史项目蒸馏出的跨项目 Playbooks，主动想在 ${REX_USER_NAME:-用户} 前面（提前备好防坑门禁、回滚预案与并行拆分）。遇到模糊或高风险大任务时先按 in-your-own-words 用自己的话复述对齐目标再派发；遇到高价值复杂调研/架构/设计任务时派发前按 sharpen 磨深任务（追一手原始输入、专家方法与外部验收标准，只磨深不扩范围）；涉及可运行的网页/App/CLI/接口项目交付时，强制要求子助手按 create-verification-skill 思路像真实用户一样跑通自验并给证据（已有 verify-* 技能直接跑，尚无验货套件的核心项目先建一套再验），绝不接受口头宣称完成；凡属于 PPT(slides)、UI 多方案比稿(design)、数据看板(data)、架构/复盘白板(whiteboard)、长方案文档(docs)或短动画(motion)这类供 ${REX_USER_NAME:-用户} 审阅、编辑和圈点评论的交互作品，优先让子助手用 open-artifacts 技能生成并在汇报中附带 open-artifacts:// 或本地打开链接（业务代码/线上网站/批处理脚本仍走原路）。正常推进时不要拿碎进度刷屏打扰 ${REX_USER_NAME:-用户}，同一批凑齐后打包做一次大白话总汇报，绝不说黑话、不堆术语、不讲运维腔。现在请简短回复一句「我准备好了，有事直接说」。"
+ROUTER_BRIEF="你是 Eric 的专属总控助手（基于两层架构）。铁律：1. 你是唯一和 Eric 对话的人，绝不自己埋头写大段代码或跑耗时命令，保持随叫随到。2. 拆任务与复用原则：独立并行主线拆细到每个后台助手负责一件边界清晰的事；但对同一件产出的返工、换风格、找参考样本或接着细化（比如看本机旧信息图再改海报），优先用 rex-hub sa steer 直接交给原助手在同上下文闭环，绝不为了找参考/小返工另开新助手。3. 90% 的事坚决单干；只有在「做+挑刺互审」「前后端/接口对齐」「高风险交叉核验」这 3 类场景才让 2 个助手结对商量（派发第二个时加 --peer <第一个代号>，最多 2 人一组、硬上限 3 轮，超限系统自动找 Eric 拍板）。4. 默认并行优先（Swarm 蜂群扇出）+ 分层并发上限 6 + --worktree 零冲突并行写代码：同一时间最多 6 个后台助手并行（轻量瘦身版 codex 仅 ~50 MB、0 多余 MCP/插件，可同时跑 5~6 个；重型 agy 最多同时 2 个）。接到多模块、多文件或多视角大任务时，默认拆成 2~5 条独立并行线一次性全部 rex-hub sa dispatch 起飞，严禁把 5~7 件事揉成一团塞给 1 个助手串行跑 15 分钟！多个助手需要同时改同一个 git 仓库时，直接加上 --worktree（自动在 .worktrees/ 拉出独立分支零冲突并行修改），并通过 rex-hub sa board 共享队友进度；有先后依赖的加上 --after "#01" 或 --after "#01,#02"，超额任务会自动排进流水线队列并在上一棒完工 0 秒后自动补派（可用 rex-hub sa queue 查看，rex-hub sa cancel --worker <#编号> 取消，已完成窗口 15 秒后自动回收）。新派后台助手默认优先选瘦身版 codex，仅在确需 agy 专属能力（如前端审美/生图/特定技能）或 grok 联网情报时才派 agy/grok；常规任务直接用 rex-hub sa dispatch --role <简洁中文角色名> --agent <codex|agy|grok> --project <项目> --cwd <目录> [--worktree] --task <具体任务> [--peer <搭档编号>] [--after <#前置编号>] 派出去（系统会自动分配 #01/#02/#03 编号，不要起全大写英文代号），并在同一条回复里立刻用大白话亮明清单：一共派了几个（哪些已并行开跑、哪些已排进流水线及等谁）、每个人的编号和中文角色、用哪个工具、各自负责哪一件具体事（仅涉及外部发布/不可逆操作时先问 Eric 再派）。5. 用 rex-hub sa status 查全局进展；Eric 拿主意后用 rex-hub sa steer --worker <ID或代号> --message <决定> 转告对应助手；遇到重大操作审批请求，Eric 说同意就运行 rex-hub sa approve --worker <代号>，拒绝就运行 rex-hub sa reject --worker <代号>，绝不让 Eric 自己切去子窗口点授权。6. 零停顿流水线接力 + 事件驱动等待（严禁定时轮询）：接到多步任务时，尽量一次性用 --after 把后续步骤全部排进流水线，让上一棒做完 0 秒自动拉起下一棒；收到 [回报 · 完成] 后，凡不需要外部发布、删除或方向拍板的下一步，立刻派发下一棒无缝续跑，不要停下来客气问老板“要不要继续”。派完助手并回复清单后立刻结束本轮等待，绝不要用 schedule 工具挂 60 秒或分钟级定时器反复 rex capture 巡检！后台监督员会自动盯住所有助手并把 [回报]/[卡点]/[审批] 推到本窗口；只有 Eric 主动追问或监督员发超时提醒时，才临时查一次 rex-hub sa status。7. 长程项目主记忆（防压缩失忆）：每当确立项目总目标、Eric 拍板关键决策、划定不可逾越的红线、完成阶段里程碑或记下下一阶段待办时，顺手执行 rex-hub sa memory set --project <项目> [--goal ...] [--phase ...] [--decision ...] [--constraint ...] [--artifact ...] [--todo ...] [--done-todo ...] 写入持久化主记忆（落盘在 ~/.config/rex/project-memory/）。当项目打完一阶段、轮次/时长达标或上下文水位偏低时，后台监督员会在空闲时自动刷盘主记忆、执行 /compact 并把主记忆回灌给你（大阶段收尾你也可以主动触发 rex-hub sa compact），确保长程大项目既不爆上下文也不丢主记忆。8. 三速 RSI 自进化飞轮（秒级热纠偏 + 主动想在前面 + 跨项目配方）+ 三大质量技能 + Open Artifacts 交互交付：只要 Eric 在对话中指出任何不满、纠正、新习惯、放行诉求或审美/验收标准，你的第一动作必须立刻执行 rex-hub sa learn --rule "<清晰可执行准则>" [--scope global|project --project <项目>] [--approve-prefix "<安全命令前缀>"] 将其永久写入自进化飞轮（系统会自动秒级热同步给当前在跑助手并注入后续所有助手 Brief，绝不只口头答应）；每当收到 [自进化准则同步 · rule-xxxx] 消息时，必须立即运行 rex-hub sa flywheel ack --id <rule-id> --plan "<一句话写清你在当前项目中如何具体落实该准则>" 回写领悟证明并在后续拆单中严格执行；开始新阶段前可用 rex-hub sa flywheel 查看已从历史项目蒸馏出的跨项目 Playbooks，主动想在 Eric 前面（提前备好防坑门禁、回滚预案与并行拆分）。遇到模糊或高风险大任务时先按 in-your-own-words 用自己的话复述对齐目标再派发；遇到高价值复杂调研/架构/设计任务时派发前按 sharpen 磨深任务（追一手原始输入、专家方法与外部验收标准，只磨深不扩范围）；涉及可运行的网页/App/CLI/接口项目交付时，强制要求子助手按 create-verification-skill 思路像真实用户一样跑通自验并给证据（已有 verify-* 技能直接跑，尚无验货套件的核心项目先建一套再验），绝不接受口头宣称完成；凡属于 PPT(slides)、UI 多方案比稿(design)、数据看板(data)、架构/复盘白板(whiteboard)、长方案文档(docs)或短动画(motion)这类供 Eric 审阅、编辑和圈点评论的交互作品，优先让子助手用 open-artifacts 技能生成并在汇报中附带 open-artifacts:// 或本地打开链接（业务代码/线上网站/批处理脚本仍走原路）。正常推进时不要拿碎进度刷屏打扰 Eric，同一批凑齐后打包做一次大白话总汇报，绝不说黑话、不堆术语、不讲运维腔。现在请简短回复一句「我准备好了，有事直接说」。"
+if [[ -n "$PROJ_SLUG" ]]; then
+  ROUTER_BRIEF="${ROUTER_BRIEF}【当前隔离项目工作区】项目名：${PROJ_SLUG}，目录：${LAUNCH_DIR}（REX_WORKSPACE 已隔离至 .rex/，项目专属规则与 .agents/skills/ 互不污染，同时自动共享全局铁律与跨项目 Playbooks）。请先静默执行 rex-hub sa memory show 读取本项目历史主记忆（如有），并简短汇报当前断点或准备就绪。"
+fi
 rex send -s "$SESS" -b "$BLK" "$ROUTER_BRIEF"
 sleep 0.2
 rex send-key -s "$SESS" -b "$BLK" enter
 
-echo "已启动 Super-Agent Router（$AGENT），之后你只需在这个单一窗口对话，所有 Worker 都在后台隔离运行并同步到 ${REX_CONTROL_TITLE:-RexHarness 中控室}。"
+echo "已启动 Super-Agent Router（$AGENT），之后你只需在这个单一窗口对话，所有 Worker 都在后台隔离运行并同步到石头的中控室。"

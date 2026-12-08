@@ -39,8 +39,7 @@ type Runtime struct {
 }
 
 func DefaultPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "rex", "superagent.json")
+	return filepath.Join(ActiveStateDir(), "superagent.json")
 }
 
 func NewRuntime(rex *rexctl.Controller, eng *canvas.Engine) *Runtime {
@@ -480,7 +479,7 @@ func (r *Runtime) launchReservedWorker(w WorkerTask, depContext string, fromQueu
 		}
 	}
 
-	sessID, blockID, err := r.rex.OpenInNamedSession("superagent-workers", launchCwd, spawnCmd)
+	sessID, blockID, err := r.rex.OpenInNamedSession(ActiveWorkersSessionLabel(), launchCwd, spawnCmd)
 	if err != nil {
 		// Only retry failures known to have happened before Rex could create the pane.
 		retry := errors.Is(err, rexctl.ErrRexUnavailable)

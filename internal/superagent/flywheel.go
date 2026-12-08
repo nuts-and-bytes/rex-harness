@@ -130,8 +130,15 @@ func (r *Runtime) flywheelDir() string {
 	if r.path != "" && r.path != DefaultPath() {
 		return filepath.Join(filepath.Dir(r.path), "flywheel")
 	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "rex", "flywheel")
+	return filepath.Join(ActiveStateDir(), "flywheel")
+}
+
+func globalFlywheelDir() string {
+	return filepath.Join(GlobalConfigDir(), "flywheel")
+}
+
+func (r *Runtime) isIsolatedWorkspace() bool {
+	return ActiveWorkspaceDir() != "" && filepath.Clean(r.flywheelDir()) != filepath.Clean(globalFlywheelDir())
 }
 
 func (r *Runtime) flywheelLedgerPath() string {
@@ -142,8 +149,8 @@ func (r *Runtime) flywheelLockPath() string {
 	return filepath.Join(r.flywheelDir(), "ledger.json.lock")
 }
 
-func (r *Runtime) LoadFlywheel() FlywheelLedger {
-	data, err := os.ReadFile(r.flywheelLedgerPath())
+func loadFlywheelFile(path string) FlywheelLedger {
+	data, err := os.ReadFile(path)
 	if err == nil {
 		var led FlywheelLedger
 		if json.Unmarshal(data, &led) == nil {
@@ -156,10 +163,111 @@ func (r *Runtime) LoadFlywheel() FlywheelLedger {
 	return FlywheelLedger{Version: 1}
 }
 
+// LoadFlywheel reads the active flywheel ledger. Inside an isolated project workspace (.rex/),
+// it automatically merges shared cross-project wisdom (global rules + Playbooks) from the global
+// mother library (~/.config/rex/flywheel/ledger.json) while keeping project-scoped rules isolated.
+func (r *Runtime) LoadFlywheel() FlywheelLedger {
+	local := loadFlywheelFile(r.flywheelLedgerPath())
+	if !r.isIsolatedWorkspace() {
+		return local
+	}
+	global := loadFlywheelFile(filepath.Join(globalFlywheelDir(), "ledger.json"))
+	seenRule := make(map[string]bool, len(local.Rules))
+	for _, rl := range local.Rules {
+		seenRule[rl.ID] = true
+	}
+	for _, gr := range global.Rules {
+		if gr.Scope == "global" && !seenRule[gr.ID] {
+			local.Rules = append(local.Rules, gr)
+			seenRule[gr.ID] = true
+		}
+	}
+	seenPB := make(map[string]bool, len(local.Playbooks))
+	for _, pb := range local.Playbooks {
+		seenPB[pb.ID] = true
+	}
+	for _, gpb := range global.Playbooks {
+		if !seenPB[gpb.ID] {
+			local.Playbooks = append(local.Playbooks, gpb)
+			seenPB[gpb.ID] = true
+		}
+	}
+	return local
+}
+
+func (r *Runtime) syncRuleToGlobalMaster(rule LearnedRule) {
+	if !r.isIsolatedWorkspace() || rule.Scope != "global" {
+		return
+	}
+	gPath := filepath.Join(globalFlywheelDir(), "ledger.json")
+	gLock := filepath.Join(globalFlywheelDir(), "ledger.json.lock")
+	_ = withFileLock(gLock, func() error {
+		gled := loadFlywheelFile(gPath)
+		sig := normalizeRuleSignature(rule.RuleText)
+		updated := false
+		for i := range gled.Rules {
+			if gled.Rules[i].ID == rule.ID || (gled.Rules[i].Scope == "global" && normalizeRuleSignature(gled.Rules[i].RuleText) == sig) {
+				gled.Rules[i].Enabled = rule.Enabled
+				gled.Rules[i].AutoFolded = rule.AutoFolded
+				gled.Rules[i].RuleText = rule.RuleText
+				gled.Rules[i].TriggerKeywords = rule.TriggerKeywords
+				gled.Rules[i].AutoApprovePrefix = rule.AutoApprovePrefix
+				gled.Rules[i].UpdatedAt = time.Now()
+				updated = true
+				break
+			}
+		}
+		if !updated {
+			cp := rule
+			cp.Project = ""
+			gled.Rules = append([]LearnedRule{cp}, gled.Rules...)
+		}
+		gled.Version = 1
+		gled.UpdatedAt = time.Now()
+		raw, err := json.MarshalIndent(gled, "", "  ")
+		if err != nil {
+			return err
+		}
+		return atomicWriteFile(gPath, raw, 0o644)
+	})
+}
+
+func (r *Runtime) syncPlaybooksToGlobalMaster(pbs []ProjectPlaybook) {
+	if !r.isIsolatedWorkspace() || len(pbs) == 0 {
+		return
+	}
+	gPath := filepath.Join(globalFlywheelDir(), "ledger.json")
+	gLock := filepath.Join(globalFlywheelDir(), "ledger.json.lock")
+	_ = withFileLock(gLock, func() error {
+		gled := loadFlywheelFile(gPath)
+		byID := make(map[string]int, len(gled.Playbooks))
+		for i, pb := range gled.Playbooks {
+			byID[pb.ID] = i
+		}
+		for _, pb := range pbs {
+			if idx, ok := byID[pb.ID]; ok {
+				if pb.SampleWorkers > gled.Playbooks[idx].SampleWorkers {
+					gled.Playbooks[idx] = pb
+				}
+			} else {
+				byID[pb.ID] = len(gled.Playbooks)
+				gled.Playbooks = append(gled.Playbooks, pb)
+			}
+		}
+		gled.Version = 1
+		gled.UpdatedAt = time.Now()
+		raw, err := json.MarshalIndent(gled, "", "  ")
+		if err != nil {
+			return err
+		}
+		return atomicWriteFile(gPath, raw, 0o644)
+	})
+}
+
 func (r *Runtime) saveFlywheel(fn func(led *FlywheelLedger) error) (FlywheelLedger, error) {
 	var out FlywheelLedger
 	err := withFileLock(r.flywheelLockPath(), func() error {
-		led := r.LoadFlywheel()
+		led := loadFlywheelFile(r.flywheelLedgerPath())
 		if err := fn(&led); err != nil {
 			return err
 		}
@@ -291,6 +399,9 @@ func (r *Runtime) LearnRule(req LearnRequest) (LearnedRule, int, error) {
 	})
 	if err != nil {
 		return LearnedRule{}, 0, err
+	}
+	if savedRule.Scope == "global" {
+		r.syncRuleToGlobalMaster(savedRule)
 	}
 
 	hotSynced := 0
@@ -428,10 +539,31 @@ func (r *Runtime) AckRuleComprehension(ruleID, plan string) (LearnedRule, error)
 				return nil
 			}
 		}
+		if r.isIsolatedWorkspace() {
+			gled := loadFlywheelFile(filepath.Join(globalFlywheelDir(), "ledger.json"))
+			for _, gr := range gled.Rules {
+				if gr.ID == id {
+					gr.RouterAckPlan = p
+					gr.RouterAckAt = now
+					if gr.RouterSyncedAt.IsZero() {
+						gr.RouterSyncedAt = now
+					}
+					gr.LastReceipt = fmt.Sprintf("%s #00 总控已领悟：%s", now.Format("15:04"), p)
+					gr.UpdatedAt = now
+					led.Rules = append(led.Rules, gr)
+					updated = gr
+					found = true
+					return nil
+				}
+			}
+		}
 		return fmt.Errorf("未找到准则：%s", id)
 	})
 	if !found && err == nil {
 		err = fmt.Errorf("未找到准则：%s", id)
+	}
+	if err == nil && updated.Scope == "global" {
+		r.syncRuleToGlobalMaster(updated)
 	}
 	return updated, err
 }
@@ -664,6 +796,9 @@ func (r *Runtime) ToggleFlywheelRule(ruleID string) (LearnedRule, error) {
 	if !found && err == nil {
 		err = fmt.Errorf("未找到规则: %s", ruleID)
 	}
+	if err == nil && updated.Scope == "global" {
+		r.syncRuleToGlobalMaster(updated)
+	}
 	return updated, err
 }
 
@@ -684,6 +819,9 @@ func (r *Runtime) PromoteRuleToGlobal(ruleID string) (LearnedRule, error) {
 		}
 		return fmt.Errorf("未找到规则: %s", ruleID)
 	})
+	if err == nil && updated.Scope == "global" {
+		r.syncRuleToGlobalMaster(updated)
+	}
 	return updated, err
 }
 
@@ -1401,6 +1539,9 @@ func (r *Runtime) DistillPlaybooksFromHistory() (FlywheelLedger, int, error) {
 		l.LastDistilledAt = now
 		return nil
 	})
+	if err == nil {
+		r.syncPlaybooksToGlobalMaster(led.Playbooks)
+	}
 	return led, len(allWorkers), err
 }
 

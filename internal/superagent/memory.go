@@ -54,8 +54,7 @@ type MemoryUpdate struct {
 var reSafeSlug = regexp.MustCompile(`[^a-zA-Z0-9\p{Han}_\-]+`)
 
 func DefaultMemoryDir() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "rex", "project-memory")
+	return filepath.Join(ActiveStateDir(), "project-memory")
 }
 
 func (r *Runtime) memoryDir() string {

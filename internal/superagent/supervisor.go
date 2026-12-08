@@ -61,8 +61,7 @@ type SupervisorStatus struct {
 }
 
 func DefaultSupervisorPIDPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "rex", "supervisor.pid")
+	return filepath.Join(ActiveStateDir(), "supervisor.pid")
 }
 
 // MeasureMemoryUsage samples live RSS memory (MB) strictly inside the Rex process tree
@@ -158,7 +157,7 @@ func (r *Runtime) RunSupervisorLoop() error {
 	}
 
 	for first := true; ; first = false {
-		found, probeErr := r.rex.SessionLabelExists("super-agent", "superagent-workers")
+		found, probeErr := r.rex.SessionLabelExists(ActiveRouterSessionLabel(), ActiveWorkersSessionLabel())
 		healthError := ""
 		if probeErr != nil {
 			healthError = probeErr.Error()

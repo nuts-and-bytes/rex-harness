@@ -27,6 +27,9 @@ func main() {
 		case "sa":
 			runSuperAgentCLI(os.Args[2:])
 			return
+		case "project":
+			runProjectCLI(os.Args[2:])
+			return
 		}
 	}
 
