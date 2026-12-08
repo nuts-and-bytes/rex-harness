@@ -479,7 +479,11 @@ func (r *Runtime) launchReservedWorker(w WorkerTask, depContext string, fromQueu
 		}
 	}
 
-	sessID, blockID, err := r.rex.OpenInNamedSession(ActiveWorkersSessionLabel(), launchCwd, spawnCmd)
+	targetSession := ActiveWorkersSessionLabel()
+	if ActiveWorkspaceDir() != "" && strings.TrimSpace(r.state.Router.RexSession) != "" {
+		targetSession = strings.TrimSpace(r.state.Router.RexSession)
+	}
+	sessID, blockID, err := r.rex.OpenInNamedSession(targetSession, launchCwd, spawnCmd)
 	if err != nil {
 		// Only retry failures known to have happened before Rex could create the pane.
 		retry := errors.Is(err, rexctl.ErrRexUnavailable)

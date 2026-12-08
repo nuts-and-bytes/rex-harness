@@ -123,11 +123,16 @@ func runProjectCLI(args []string) {
 		if newName == "" && fs.NArg() > 0 {
 			newName = fs.Arg(0)
 		}
+		oldSlug := ""
+		if prev, err := superagent.ResolveProject(*from); err == nil {
+			oldSlug = prev.Slug
+		}
 		meta, err := superagent.RenameProject(*from, newName, *desc)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "重命名项目失败: %v\n", err)
 			os.Exit(1)
 		}
+		renameLiveRexSessionAndTabs(oldSlug, meta.Slug)
 		fmt.Printf("✓ 项目已建档命名为「%s」（目录：%s）。以后输入 `rex-project open %s`（或前几个字母）即可精准进入。\n", meta.Slug, meta.Dir, meta.Slug)
 
 	case "close", "archive":
@@ -178,6 +183,66 @@ func runProjectCLI(args []string) {
 
 	default:
 		printProjectUsage()
+	}
+}
+
+func renameLiveRexSessionAndTabs(oldSlug, newSlug string) {
+	if newSlug == "" || oldSlug == newSlug {
+		return
+	}
+	out, err := exec.Command("rex", "ls", "--json").Output()
+	if err != nil {
+		return
+	}
+	var parsed struct {
+		Sessions []struct {
+			SessionID string `json:"session_id"`
+			Label     string `json:"label"`
+		} `json:"sessions"`
+	}
+	if json.Unmarshal(out, &parsed) != nil {
+		return
+	}
+	envSess := strings.TrimSpace(os.Getenv("REX_SESSION"))
+	oldLabel := "sa-" + oldSlug
+	targetID := ""
+	for _, s := range parsed.Sessions {
+		if (oldSlug != "" && s.Label == oldLabel) || (envSess != "" && s.SessionID == envSess) {
+			targetID = s.SessionID
+			break
+		}
+	}
+	if targetID == "" {
+		return
+	}
+	_ = exec.Command("rex", "session", "rename", targetID, "sa-"+newSlug).Run()
+
+	if oldSlug == "" {
+		return
+	}
+	winOut, err := exec.Command("rex", "window", "ls", "-s", targetID, "--json").Output()
+	if err != nil {
+		return
+	}
+	var wParsed struct {
+		Windows []struct {
+			WindowID string `json:"window_id"`
+			Label    string `json:"label"`
+			Title    string `json:"title"`
+		} `json:"windows"`
+	}
+	if json.Unmarshal(winOut, &wParsed) != nil {
+		return
+	}
+	for _, w := range wParsed.Windows {
+		cur := w.Label
+		if cur == "" {
+			cur = w.Title
+		}
+		if cur != "" && strings.Contains(cur, oldSlug) {
+			next := strings.ReplaceAll(cur, oldSlug, newSlug)
+			_ = exec.Command("rex", "window", "rename", "-s", targetID, w.WindowID, next).Run()
+		}
 	}
 }
 

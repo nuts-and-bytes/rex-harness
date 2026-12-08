@@ -254,7 +254,7 @@ func (c *Controller) OpenInNamedSession(label, cwd string, cmdArgs []string) (st
 	}
 	sessID := ""
 	for _, s := range sessions {
-		if s.Label == label {
+		if s.SessionID == label || s.Label == label {
 			sessID = s.SessionID
 			break
 		}
