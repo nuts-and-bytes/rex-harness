@@ -16,9 +16,10 @@ type ProjectMeta struct {
 	Slug        string    `json:"slug"`
 	Name        string    `json:"name"`
 	Dir         string    `json:"dir"`
-	Agent       string    `json:"agent"` // agy | codex | grok
-	Status      string    `json:"status"` // active | archived
-	Description string    `json:"description,omitempty"`
+	Agent                string    `json:"agent"`  // agy | codex | grok
+	Status               string    `json:"status"` // active | archived
+	RouterConversationID string    `json:"router_conversation_id,omitempty"`
+	Description          string    `json:"description,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -298,6 +299,35 @@ func SetProjectStatus(target, status string) (ProjectMeta, error) {
 		return ProjectMeta{}, err
 	}
 	meta.Status = status
+	meta.UpdatedAt = time.Now()
+	raw, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return ProjectMeta{}, err
+	}
+	if err := atomicWriteFile(filepath.Join(meta.Dir, ".rex", "project.json"), raw, 0o644); err != nil {
+		return ProjectMeta{}, err
+	}
+	_, err = saveProjectRegistry(func(reg *ProjectRegistry) error {
+		for i := range reg.Projects {
+			if reg.Projects[i].Slug == meta.Slug || reg.Projects[i].Dir == meta.Dir {
+				reg.Projects[i] = meta
+				return nil
+			}
+		}
+		reg.Projects = append(reg.Projects, meta)
+		return nil
+	})
+	return meta, err
+}
+
+// BindProjectConversation persists an agy/codex conversation ID onto a project workspace
+// so `rex-project open` resumes the exact same conversation history next time.
+func BindProjectConversation(target, convID string) (ProjectMeta, error) {
+	meta, err := ResolveProject(target)
+	if err != nil {
+		return ProjectMeta{}, err
+	}
+	meta.RouterConversationID = strings.TrimSpace(convID)
 	meta.UpdatedAt = time.Now()
 	raw, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {

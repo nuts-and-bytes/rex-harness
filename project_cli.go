@@ -148,6 +148,18 @@ func runProjectCLI(args []string) {
 		}
 		fmt.Println(meta.Dir)
 
+	case "bind":
+		if len(rest) < 2 {
+			fmt.Fprintln(os.Stderr, "用法: rex-project bind <项目名或路径> <agy对话ID>")
+			os.Exit(1)
+		}
+		meta, err := superagent.BindProjectConversation(rest[0], rest[1])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "绑定对话失败: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("✓ 已将对话 %s 绑定到项目「%s」，下次打开将自动恢复该对话历史。\n", meta.RouterConversationID, meta.Slug)
+
 	default:
 		printProjectUsage()
 	}
@@ -160,5 +172,6 @@ func printProjectUsage() {
   rex-project init [--dir <路径>] [--name <名>]    把已有目录接入隔离项目工作区
   rex-project open <名或路径> [agy|codex|grok]     打开独立项目会话并自动续接记忆
   rex-project close <名或路径>                     合上项目归档并释放后台进程（随时可再 open）
+  rex-project bind <名或路径> <对话ID>             绑定已有 agy 对话，打开时自动 --resume 恢复历史
   rex-project path <名或路径>                      打印项目绝对路径`)
 }
