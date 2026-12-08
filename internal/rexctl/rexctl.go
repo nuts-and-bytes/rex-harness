@@ -568,7 +568,7 @@ func (c *Controller) SessionLabelExists(labels ...string) (bool, error) {
 	}
 	for _, s := range sessions {
 		for _, label := range labels {
-			if s.Label == label {
+			if label != "" && (s.Label == label || s.SessionID == label) {
 				return true, nil
 			}
 		}

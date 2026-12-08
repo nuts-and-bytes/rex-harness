@@ -157,7 +157,8 @@ func (r *Runtime) RunSupervisorLoop() error {
 	}
 
 	for first := true; ; first = false {
-		found, probeErr := r.rex.SessionLabelExists(ActiveRouterSessionLabel(), ActiveWorkersSessionLabel())
+		routerSessID := strings.TrimSpace(r.Snapshot().Router.RexSession)
+		found, probeErr := r.rex.SessionLabelExists(ActiveRouterSessionLabel(), ActiveWorkersSessionLabel(), routerSessID)
 		healthError := ""
 		if probeErr != nil {
 			healthError = probeErr.Error()

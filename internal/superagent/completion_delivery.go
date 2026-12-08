@@ -223,8 +223,12 @@ func (r *Runtime) reapDeliveredWorkers() {
 	}
 	for _, w := range state.Workers {
 		ack := deliveries[w.ID]
-		if w.Status != WorkerDone || w.RexBlock == "" || ack == nil ||
-			time.Since(ack.Time) < 15*time.Second || time.Since(w.UpdatedAt) < 15*time.Second {
+		if w.Status != WorkerDone || w.RexBlock == "" {
+			continue
+		}
+		readyByAck := ack != nil && time.Since(ack.Time) >= 15*time.Second && time.Since(w.UpdatedAt) >= 15*time.Second
+		readyByFallback := time.Since(w.UpdatedAt) >= 2*time.Minute
+		if !readyByAck && !readyByFallback {
 			continue
 		}
 		if err := r.reapIdleWorker(w); err != nil {

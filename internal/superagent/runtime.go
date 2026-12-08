@@ -2002,6 +2002,7 @@ func isHardDeniedCommand(cmdLine string) bool {
 		"lark-cli mail send", "lark-cli im send", "lark-cli im +",
 		"-x post", "-x put", "-x patch", "-x delete",
 		"--method post", "--method put", "--method patch", "--method delete",
+		"rg --files /tmp", "rg --files /private/tmp", "find / ", "find /tmp", "find /private/tmp",
 	}
 	for _, d := range hardDeny {
 		if strings.Contains(low, d) {
