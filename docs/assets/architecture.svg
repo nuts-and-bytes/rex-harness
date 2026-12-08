@@ -27,8 +27,8 @@
   <text x="82" y="288" fill="#375A7F" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12">TUI 可视化中控室（6 大固定工作台）</text>
 
   <!-- Layer 2: Pure-Go Fast-Path Supervisor -->
-  <rect class="box-green" x="418" y="104" width="340" height="220" rx="12"/>
-  <text x="438" y="136" fill="#0F766E" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="15">② 纯 Go 快路径监督层 · FAST PATH (0 Token)</text>
+  <rect class="box-green" x="412" y="104" width="356" height="220" rx="12"/>
+  <text x="432" y="136" fill="#0F766E" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="14">② 纯 Go 快路径监督层 · FAST PATH (0 Token)</text>
   <text x="438" y="164" class="ink" font-size="14">确定性事件过滤与生命周期守护</text>
   <text x="438" y="190" class="muted" font-size="13">• 4s 屏幕巡检：安全命令免批 + hardDeny 红线</text>
   <text x="438" y="214" class="muted" font-size="13">• 盘中实时自纠：捕获 SSL/端口锁/连续堆栈死循环</text>

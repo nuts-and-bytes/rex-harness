@@ -179,5 +179,5 @@
 
   <!-- Bottom Footer -->
   <line class="div" x1="36" y1="654" x2="1244" y2="654"/>
-  <text x="56" y="677" class="muted mono" font-size="12">Esc 返回画布   e 新增准则   s 同步当前对话   d 蒸馏跨项目配方   o 系统自迭代   Space 启停   g 对话归类</text>
+  <text x="56" y="677" class="muted" font-size="12">Esc 返回画布  ·  e 新增准则  ·  s 同步当前对话  ·  d 蒸馏跨项目配方  ·  o 系统自迭代  ·  Space 启停  ·  g 对话归类</text>
 </svg>
