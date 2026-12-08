@@ -1,0 +1,8 @@
+rex-harness
+rex-hub
+rex-hub-candidate
+*.prev
+.worktrees/
+.DS_Store
+dist/
+coverage.out

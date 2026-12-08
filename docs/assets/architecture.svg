@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="1200" height="620">
+  <defs>
+    <style>
+      .bg { fill: #FAF7F2; }
+      .box { fill: #FFFFFF; stroke: #D6D0C4; stroke-width: 1.5; }
+      .box-accent { fill: #FFFFFF; stroke: #4B6D91; stroke-width: 2; }
+      .box-terra { fill: #FFFDFB; stroke: #C2410C; stroke-width: 1.8; }
+      .box-green { fill: #F8FCFA; stroke: #0F766E; stroke-width: 1.8; }
+      .ink { fill: #1C1917; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+      .muted { fill: #78716C; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+      .mono { font-family: "SF Mono", Menlo, monospace; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1200" height="620" rx="14"/>
+  <text x="48" y="48" class="ink" font-size="22">RexHarness 系统架构：双层解耦 · 纯 Go 快路径监督 · 三速 RSI 自进化飞轮</text>
+  <text x="48" y="74" class="muted" font-size="14">在本地终端复现并推进 DeepSeek Harness Super-Agent 构想：异构多 CLI 编排 + 零 Token 确定性门禁 + 跨项目经验蒸馏</text>
+
+  <!-- Layer 1: Human & Continuous Router -->
+  <rect class="box-accent" x="48" y="104" width="310" height="220" rx="12"/>
+  <text x="68" y="136" fill="#4B6D91" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="15">① 连续交互与总控层 · ROUTER LAYER</text>
+  <text x="68" y="164" class="ink" font-size="14">单一常驻会话（#00 Chief Bot）</text>
+  <text x="68" y="190" class="muted" font-size="13">• 唯一面向人的连续入口，绝不阻塞跑重活</text>
+  <text x="68" y="214" class="muted" font-size="13">• 任务拆解、--after 依赖编排与方向拍板</text>
+  <text x="68" y="238" class="muted" font-size="13">• Inline &amp; Spill 记忆：2560字落盘 ➔ 99字指针</text>
+  <rect fill="#E6EFFA" x="68" y="262" width="270" height="42" rx="7"/>
+  <text x="82" y="288" fill="#375A7F" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12">TUI 可视化中控室（6 大固定工作台）</text>
+
+  <!-- Layer 2: Pure-Go Fast-Path Supervisor -->
+  <rect class="box-green" x="418" y="104" width="340" height="220" rx="12"/>
+  <text x="438" y="136" fill="#0F766E" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="15">② 纯 Go 快路径监督层 · FAST PATH (0 Token)</text>
+  <text x="438" y="164" class="ink" font-size="14">确定性事件过滤与生命周期守护</text>
+  <text x="438" y="190" class="muted" font-size="13">• 4s 屏幕巡检：安全命令免批 + hardDeny 红线</text>
+  <text x="438" y="214" class="muted" font-size="13">• 盘中实时自纠：捕获 SSL/端口锁/连续堆栈死循环</text>
+  <text x="438" y="238" class="muted" font-size="13">• 交卷前硬门禁：空文件/残缺HTML/死端口当场打回</text>
+  <text x="438" y="262" class="muted" font-size="13">• 内存与僵尸自愈：完工 15s 自动收窗释放 MCP</text>
+  <text x="438" y="286" class="muted mono" font-size="12">flock + CreateTemp 跨进程原子状态存储</text>
+
+  <!-- Layer 3: Isolated Heterogeneous Workers -->
+  <rect class="box" x="818" y="104" width="334" height="220" rx="12"/>
+  <text x="838" y="136" class="ink" font-size="15">③ 异构隔离执行层 · WORKER POOL (≤ 6)</text>
+  <rect fill="#F4F2EC" x="838" y="152" width="294" height="36" rx="6"/>
+  <text x="852" y="175" class="ink" font-size="13">瘦身 Codex · 动态剥离冗余 MCP (~50MB)</text>
+  <rect fill="#F4F2EC" x="838" y="196" width="294" height="36" rx="6"/>
+  <text x="852" y="219" class="ink" font-size="13">AGY · 界面审美、多模态与 Open Artifacts</text>
+  <rect fill="#F4F2EC" x="838" y="240" width="294" height="36" rx="6"/>
+  <text x="852" y="263" class="ink" font-size="13">Grok 实时情报 + 本地 vLLM/Ollama 零成本批跑</text>
+  <text x="838" y="304" class="muted mono" font-size="12">--worktree 独立 Git 分支 · 2 人结对限 3 轮</text>
+
+  <!-- Horizontal Connectors -->
+  <line x1="358" y1="214" x2="412" y2="214" stroke="#4B6D91" stroke-width="2"/>
+  <polygon points="412,209 420,214 412,219" fill="#4B6D91"/>
+  <line x1="758" y1="214" x2="812" y2="214" stroke="#0F766E" stroke-width="2"/>
+  <polygon points="812,209 820,214 812,219" fill="#0F766E"/>
+
+  <!-- Bottom Layer: Three-Speed RSI Self-Evolving Flywheel -->
+  <rect class="box-terra" x="48" y="368" width="1104" height="212" rx="12"/>
+  <text x="68" y="402" fill="#C2410C" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="16">④ 三速 RSI 自进化飞轮 · THREE-SPEED RECURSIVE SELF-IMPROVEMENT FLYWHEEL</text>
+
+  <!-- Speed 1 -->
+  <rect class="box" x="68" y="422" width="336" height="138" rx="9"/>
+  <text x="86" y="450" fill="#C2410C" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="14">第一速 · 秒级热纠偏与领悟回执 (&lt;1s)</text>
+  <text x="86" y="476" class="muted" font-size="13">• 显式 sa learn + 产物改稿/拍板隐式偏好偷师</text>
+  <text x="86" y="500" class="muted" font-size="13">• 热推在跑 Worker 与 #00 总控对话</text>
+  <text x="86" y="524" class="muted" font-size="13">• 总控强制回写落地方案 [✓总控已领悟]</text>
+
+  <!-- Speed 2 -->
+  <rect class="box" x="432" y="422" width="336" height="138" rx="9"/>
+  <text x="450" y="450" fill="#C2410C" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="14">第二速 · 项目内主动预判与自纠</text>
+  <text x="450" y="476" class="muted" font-size="13">• 单人包揽多轨重活 + 空槽时主动提醒拆并行</text>
+  <text x="450" y="500" class="muted" font-size="13">• 同一助手返工 ≥ 2 次自动提炼防重犯护栏</text>
+  <text x="450" y="524" class="muted" font-size="13">• 每 6 分钟后台自巡检：清死账 · 去重 · 瘦身</text>
+
+  <!-- Speed 3 -->
+  <rect class="box" x="796" y="422" width="336" height="138" rx="9"/>
+  <text x="814" y="450" fill="#C2410C" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="14">第三速 · 跨项目配方蒸馏与源码自迭代</text>
+  <text x="814" y="476" class="muted" font-size="13">• 从历史实战 + 本地模型自由蒸馏新领域配方</text>
+  <text x="814" y="500" class="muted" font-size="13">• 统计有效分 Top-4 精锐注入，低效规则自动折叠</text>
+  <text x="814" y="524" class="muted" font-size="13">• 独立 worktree 改自身 Go 源码 + .prev 秒级回滚</text>
+
+  <!-- Feedback Arrows up from Flywheel -->
+  <line x1="236" y1="368" x2="236" y2="330" stroke="#C2410C" stroke-width="1.8" stroke-dasharray="4 3"/>
+  <polygon points="231,332 236,324 241,332" fill="#C2410C"/>
+  <line x1="600" y1="368" x2="600" y2="330" stroke="#C2410C" stroke-width="1.8" stroke-dasharray="4 3"/>
+  <polygon points="595,332 600,324 605,332" fill="#C2410C"/>
+  <line x1="964" y1="368" x2="964" y2="330" stroke="#C2410C" stroke-width="1.8" stroke-dasharray="4 3"/>
+  <polygon points="959,332 964,324 969,332" fill="#C2410C"/>
+</svg>

@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <style>
+      .bg { fill: #F6F3EC; }
+      .win { fill: #FCFBF8; stroke: #D8D2C5; stroke-width: 1.5; }
+      .card { fill: #FFFFFF; stroke: #DDD8CC; stroke-width: 1.25; }
+      .card-sel { fill: #F1F5FA; stroke: #4B6D91; stroke-width: 1.5; }
+      .titlebar { fill: #EFECE4; }
+      .ink { fill: #1C1917; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif; }
+      .muted { fill: #78716C; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+      .mono { font-family: "SF Mono", "JetBrains Mono", Menlo, monospace; }
+      .tab-act { fill: #4B6D91; }
+      .tab-idle { fill: #ECE8DF; }
+      .pill-green { fill: #E6F4ED; }
+      .fg-green { fill: #0F766E; }
+      .pill-amber { fill: #FEF3DC; }
+      .fg-amber { fill: #B45309; }
+      .pill-blue { fill: #E6EFFA; }
+      .fg-blue { fill: #375A7F; }
+      .pill-terra { fill: #FCECE4; }
+      .fg-terra { fill: #C2410C; }
+      .div { stroke: #E2DDD2; stroke-width: 1; }
+    </style>
+  </defs>
+
+  <!-- Outer Canvas -->
+  <rect class="bg" width="1280" height="720" rx="16"/>
+
+  <!-- Terminal Window Frame -->
+  <rect class="win" x="36" y="28" width="1208" height="664" rx="14"/>
+  <path d="M36 42 Q36 28 50 28 L1230 28 Q1244 28 1244 42 L1244 66 L36 66 Z" class="titlebar"/>
+  <circle cx="62" cy="47" r="6" fill="#E2B4A6"/>
+  <circle cx="82" cy="47" r="6" fill="#E6CE9A"/>
+  <circle cx="102" cy="47" r="6" fill="#A9CBB7"/>
+  <text x="640" y="52" text-anchor="middle" class="muted mono" font-size="13">rex · super-agent  —  1 Router · Super-Agent   |   2 ◎ RexHarness 中控室</text>
+
+  <!-- Pinned 6 Core Top Navigation Bar -->
+  <g transform="translate(56, 80)">
+    <rect class="tab-idle" x="0" y="0" width="96" height="30" rx="6"/>
+    <text x="48" y="20" text-anchor="middle" class="ink" font-size="13">中控画布</text>
+
+    <rect class="pill-amber" x="106" y="0" width="98" height="30" rx="6"/>
+    <text x="155" y="20" text-anchor="middle" class="fg-amber" font-size="13">待拍板 · 1</text>
+
+    <rect class="tab-idle" x="214" y="0" width="84" height="30" rx="6"/>
+    <text x="256" y="20" text-anchor="middle" class="ink" font-size="13">产物库</text>
+
+    <rect class="tab-idle" x="308" y="0" width="96" height="30" rx="6"/>
+    <text x="356" y="20" text-anchor="middle" class="ink" font-size="13">项目复盘</text>
+
+    <rect class="tab-act" x="414" y="0" width="88" height="30" rx="6"/>
+    <text x="458" y="20" text-anchor="middle" fill="#FFFFFF" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="13">自进化</text>
+
+    <rect class="tab-idle" x="512" y="0" width="96" height="30" rx="6"/>
+    <text x="560" y="20" text-anchor="middle" class="ink" font-size="13">对话归类</text>
+
+    <!-- Right Live Cluster -->
+    <rect class="pill-green" x="954" y="0" width="112" height="30" rx="6"/>
+    <text x="1010" y="20" text-anchor="middle" class="fg-green" font-size="13">● 4 并行运行中</text>
+
+    <rect class="tab-act" x="1076" y="0" width="92" height="30" rx="6"/>
+    <text x="1122" y="20" text-anchor="middle" fill="#FFFFFF" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="13">+ 派发</text>
+  </g>
+
+  <line class="div" x1="36" y1="122" x2="1244" y2="122"/>
+
+  <!-- Upper Strip: 3-Tier Live Topology Mini-Overview -->
+  <g transform="translate(56, 136)">
+    <rect class="card" x="0" y="0" width="1168" height="118" rx="10"/>
+    <text x="20" y="26" class="muted" font-size="12">三层实时调度拓扑 · ROUTER-WORKER + PURE-GO FAST-PATH SUPERVISOR</text>
+
+    <!-- Tier 1: Router -->
+    <rect class="card-sel" x="20" y="40" width="268" height="62" rx="8"/>
+    <text x="36" y="63" class="ink" font-size="14">#00 总控助手 · Router</text>
+    <rect class="pill-blue" x="206" y="48" width="68" height="20" rx="4"/>
+    <text x="240" y="62" text-anchor="middle" class="fg-blue mono" font-size="11">AGY 主控</text>
+    <text x="36" y="86" class="muted" font-size="12">唯一连续对话入口 · 压缩锚点仅 99 字</text>
+
+    <!-- Arrow 1 -->
+    <line x1="296" y1="71" x2="352" y2="71" stroke="#4B6D91" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <polygon points="352,67 360,71 352,75" fill="#4B6D91"/>
+
+    <!-- Tier 2: Pure-Go Supervisor Bus -->
+    <rect class="card" x="366" y="40" width="296" height="62" rx="8"/>
+    <text x="382" y="63" class="fg-green" font-size="14">● 纯 Go 监督总线 · 0 Token</text>
+    <text x="382" y="86" class="muted" font-size="12">4s 盘中自纠 · 安全命令免批 · 15s 自动收窗</text>
+
+    <!-- Arrow 2 -->
+    <line x1="670" y1="71" x2="726" y2="71" stroke="#0F766E" stroke-width="1.5"/>
+    <polygon points="726,67 734,71 726,75" fill="#0F766E"/>
+
+    <!-- Tier 3: Heterogeneous Workers -->
+    <rect class="card" x="740" y="40" width="408" height="62" rx="8"/>
+    <text x="756" y="63" class="ink" font-size="13">#01 瘦身 Codex (~50MB · worktree)    #02 AGY 视觉精修</text>
+    <text x="756" y="86" class="muted" font-size="12">#03 Grok 实时情报    #04 本地 vLLM/Ollama 断点批处理</text>
+  </g>
+
+  <!-- Main Lower Split: Three-Speed RSI Self-Evolving Flywheel -->
+  <g transform="translate(56, 268)">
+    <!-- Single-line clean toolbar -->
+    <rect class="tab-act" x="0" y="0" width="76" height="26" rx="5"/>
+    <text x="38" y="17" text-anchor="middle" fill="#FFFFFF" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="12">全部 (10)</text>
+
+    <rect class="tab-idle" x="84" y="0" width="110" height="26" rx="5"/>
+    <text x="139" y="17" text-anchor="middle" class="muted" font-size="12">跨项目配方 (6)</text>
+
+    <rect class="tab-idle" x="202" y="0" width="98" height="26" rx="5"/>
+    <text x="251" y="17" text-anchor="middle" class="muted" font-size="12">进化准则 (4)</text>
+
+    <rect class="tab-idle" x="308" y="0" width="122" height="26" rx="5"/>
+    <text x="369" y="17" text-anchor="middle" class="muted" font-size="12">自纠与自迭代 (3)</text>
+
+    <rect class="pill-green" x="446" y="0" width="108" height="26" rx="5"/>
+    <text x="500" y="17" text-anchor="middle" class="fg-green" font-size="12">+ 新增准则 (e)</text>
+
+    <rect class="pill-blue" x="562" y="0" width="88" height="26" rx="5"/>
+    <text x="606" y="17" text-anchor="middle" class="fg-blue" font-size="12">↻ 蒸馏 (d)</text>
+
+    <rect class="pill-terra" x="658" y="0" width="122" height="26" rx="5"/>
+    <text x="719" y="17" text-anchor="middle" class="fg-terra" font-size="12">⟳ 系统自迭代 (o)</text>
+
+    <text x="802" y="17" class="muted" font-size="12">护航注入 42 次 · 自优化 5 次 · 交卷硬门禁拦半成品 4 次</text>
+
+    <!-- Left List Column -->
+    <rect class="card" x="0" y="38" width="510" height="332" rx="10"/>
+    <text x="18" y="64" class="fg-blue" font-size="13">飞轮资产清单（按有效分 Top-K 自动排序注入）</text>
+    <line class="div" x1="0" y1="76" x2="510" y2="76"/>
+
+    <!-- Row 1 -->
+    <text x="18" y="102" class="ink" font-size="13">◈ Web 前端与双语首屏体积门禁配方</text>
+    <text x="492" y="102" text-anchor="end" class="fg-green mono" font-size="12">70样本 · 83%一次过</text>
+    <text x="28" y="122" class="muted" font-size="12">AGY 视觉 + 瘦身 Codex --worktree 并行 · 附自动验货脚本</text>
+
+    <!-- Row 2 -->
+    <text x="18" y="152" class="ink" font-size="13">◈ 生产环境只读体检 · 原子发布与回滚配方</text>
+    <text x="492" y="152" text-anchor="end" class="fg-green mono" font-size="12">36样本 · 94%一次过</text>
+    <text x="28" y="172" class="muted" font-size="12">先打现版备份快照与回滚预检，再做原子目录切换</text>
+
+    <!-- Row 3 (Selected Rule with Comprehension Receipt!) -->
+    <rect class="card-sel" x="8" y="190" width="494" height="58" rx="6"/>
+    <rect x="8" y="190" width="4" height="58" rx="2" fill="#4B6D91"/>
+    <text x="22" y="213" class="ink" font-size="13">▸ 总控不要停止对下一步的规划，主动想在前面</text>
+    <rect class="pill-green" x="394" y="198" width="98" height="20" rx="4"/>
+    <text x="443" y="212" text-anchor="middle" class="fg-green" font-size="11">✓ 总控已领悟</text>
+    <text x="26" y="236" class="muted" font-size="12">手写进化准则 · 有效分 88/99 · 已写回当前会话落地方案</text>
+
+    <!-- Row 4 -->
+    <text x="18" y="274" class="ink" font-size="13">◇ 产物改稿沉淀：信息图须深挖多维链路，拒绝标题摘抄</text>
+    <text x="492" y="274" text-anchor="end" class="fg-blue" font-size="12">[隐式偏好偷师]</text>
+    <text x="28" y="294" class="muted" font-size="12">从产物库改稿动作自动提炼 · 交卷硬门禁过 6 / 拦截 2</text>
+
+    <!-- Row 5 -->
+    <text x="18" y="326" class="ink" font-size="13">⟳ 自迭代巡检：压缩恢复体积 2560字 ➔ 99字 (-97%)</text>
+    <text x="28" y="346" class="fg-green" font-size="12">✓ 自动回收 3 个无窗格残留死会话，归零虚假待拍板</text>
+
+    <!-- Right Detail Column -->
+    <rect class="card" x="528" y="38" width="640" height="332" rx="10"/>
+    <rect class="pill-green" x="548" y="56" width="112" height="24" rx="5"/>
+    <text x="604" y="72" text-anchor="middle" class="fg-green" font-size="12">▸ 手写进化准则</text>
+    <text x="674" y="72" class="muted" font-size="12">全局跨项目生效 · 有效分 88/99 · /compact 持久保留</text>
+
+    <text x="548" y="106" class="ink" font-size="14">准则内容：总控不要停止对下一步的规划，要能把下一步该做什么想在前面</text>
+
+    <text x="548" y="142" class="fg-blue" font-size="13">▸ 当前对话领悟与真执行证明（杜绝黑盒提示词）：</text>
+    <rect fill="#F4FBF7" stroke="#BCE3CE" x="548" y="154" width="600" height="64" rx="8"/>
+    <text x="564" y="178" class="fg-green" font-size="13">✓ #00 总控已领悟 (11:33 亲口回执)：</text>
+    <text x="564" y="202" class="ink" font-size="12">“在当前打样完成前提前备好下一阶段批量抽取与验证路线，每次汇报同步附上可直接拍板的下一步方案。”</text>
+
+    <text x="548" y="246" class="ink" font-size="13">• 装入与硬门禁：新单 Top-4 精锐预装 6 次 · 一次零返工 5 次 · 硬门禁拦截半成品 2 次</text>
+    <text x="548" y="272" class="muted" font-size="12">• 优胜劣汰机制：护航 ≥ 5 次仍高频返工的规则自动折叠退场，防止长程上下文注意力稀释</text>
+
+    <!-- Action Buttons -->
+    <rect class="pill-green" x="548" y="316" width="144" height="30" rx="6"/>
+    <text x="620" y="335" text-anchor="middle" class="fg-green" font-size="12">↻ 同步当前对话 (s)</text>
+
+    <rect class="pill-blue" x="704" y="316" width="108" height="30" rx="6"/>
+    <text x="758" y="335" text-anchor="middle" class="fg-blue" font-size="12">暂停准则 (Space)</text>
+  </g>
+
+  <!-- Bottom Footer -->
+  <line class="div" x1="36" y1="654" x2="1244" y2="654"/>
+  <text x="56" y="677" class="muted mono" font-size="12">Esc 返回画布   e 新增准则   s 同步当前对话   d 蒸馏跨项目配方   o 系统自迭代   Space 启停   g 对话归类</text>
+</svg>

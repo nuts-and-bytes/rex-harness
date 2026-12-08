@@ -1,0 +1,1068 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RexHarness 中控室</title>
+<style>
+  :root {
+    /* Linear × LangGraph Studio × Apple Liquid Glass:
+       Glass = control chrome; Content = crisp high-contrast surfaces; Color = semantic state only */
+    --shell-bg: rgba(246, 245, 241, 0.56);
+    --chrome-bg: rgba(255, 255, 255, 0.72);
+    --surface: rgba(255, 255, 255, 0.92);
+    --surface-hover: rgba(255, 255, 255, 0.98);
+    --hairline: rgba(15, 23, 42, 0.08);
+    --hairline-strong: rgba(15, 23, 42, 0.14);
+    --rim: rgba(255, 255, 255, 0.88);
+    --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 20px rgba(15, 23, 42, 0.05);
+    --shadow-sel: 0 0 0 1.5px var(--blue), 0 8px 24px rgba(37, 99, 235, 0.12);
+
+    --ink: #111318;
+    --ink-2: #4B5563;
+    --ink-3: #8791A0;
+    --mono-bg: rgba(15, 23, 42, 0.045);
+    --term-bg: rgba(246, 245, 242, 0.94);
+    --dot-grid: rgba(15, 23, 42, 0.065);
+
+    /* Semantic State Palette */
+    --blue: #2563EB;
+    --blue-soft: rgba(37, 99, 235, 0.10);
+    --green: #0F9D6E;
+    --green-soft: rgba(15, 157, 110, 0.11);
+    --amber: #D97706;
+    --amber-soft: rgba(217, 119, 6, 0.12);
+    --rose: #DC2626;
+    --slate: #94A3B8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --shell-bg: rgba(16, 19, 25, 0.62);
+      --chrome-bg: rgba(24, 28, 36, 0.78);
+      --surface: rgba(28, 33, 43, 0.92);
+      --surface-hover: rgba(35, 41, 53, 0.96);
+      --hairline: rgba(255, 255, 255, 0.08);
+      --hairline-strong: rgba(255, 255, 255, 0.15);
+      --rim: rgba(255, 255, 255, 0.12);
+      --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.25), 0 10px 26px rgba(0, 0, 0, 0.28);
+      --shadow-sel: 0 0 0 1.5px var(--blue), 0 10px 28px rgba(59, 130, 246, 0.22);
+
+      --ink: #F1F2F4;
+      --ink-2: #A6AEBC;
+      --ink-3: #6B7280;
+      --mono-bg: rgba(255, 255, 255, 0.06);
+      --term-bg: rgba(14, 17, 23, 0.94);
+      --dot-grid: rgba(255, 255, 255, 0.055);
+
+      --blue: #60A5FA;
+      --blue-soft: rgba(96, 165, 250, 0.16);
+      --green: #34D399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+      --amber: #FBBF24;
+      --amber-soft: rgba(251, 191, 36, 0.16);
+      --rose: #F87171;
+      --slate: #64748B;
+    }
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; background: transparent;
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    font-size: 12.5px; overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "Helix Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  .app {
+    display: flex; flex-direction: column; width: 100%; height: 100%;
+    background: var(--shell-bg);
+    border-radius: 16px; border: 1px solid var(--rim);
+    overflow: hidden;
+  }
+
+  /* === TOP LIQUID GLASS CONTROL BAR (Draggable) === */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 46px; padding: 0 14px;
+    background: var(--chrome-bg);
+    border-bottom: 1px solid var(--hairline);
+    backdrop-filter: blur(26px) saturate(180%);
+    -webkit-backdrop-filter: blur(26px) saturate(180%);
+    flex-shrink: 0; cursor: grab;
+  }
+  .topbar:active { cursor: grabbing; }
+  .topbar button, .topbar input { cursor: pointer; }
+
+  .tb-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .tb-title { font-weight: 650; font-size: 13px; letter-spacing: -0.01em; white-space: nowrap; }
+  .tb-sep { width: 1px; height: 14px; background: var(--hairline-strong); }
+  .tb-proj { font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+
+  .status-strip { display: flex; align-items: center; gap: 6px; }
+  .metric-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    background: var(--mono-bg); color: var(--ink-2);
+  }
+  .metric-chip.run  { background: var(--green-soft); color: var(--green); }
+  .metric-chip.warn { background: var(--amber-soft); color: var(--amber); }
+
+  .seg {
+    display: flex; gap: 2px; padding: 2px;
+    background: var(--mono-bg); border-radius: 999px; border: 1px solid var(--hairline);
+  }
+  .seg button {
+    border: none; background: transparent; color: var(--ink-2);
+    padding: 4px 12px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .seg button.active {
+    background: var(--surface-hover); color: var(--ink);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  }
+
+  .tb-right { display: flex; align-items: center; gap: 6px; }
+  .ctrl-btn {
+    border: 1px solid var(--hairline); background: var(--surface); color: var(--ink-2);
+    padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 550;
+    transition: all 0.15s ease;
+  }
+  .ctrl-btn:hover { color: var(--ink); border-color: var(--hairline-strong); }
+  .ctrl-btn.active { background: var(--blue-soft); color: var(--blue); border-color: transparent; font-weight: 650; }
+  .ctrl-btn.primary { background: var(--blue); color: #fff; border-color: transparent; font-weight: 600; }
+
+  .view { flex: 1; display: none; min-height: 0; position: relative; }
+  .view.active { display: flex; }
+
+  /* === VIEW 1: CONTROL PLANE (GRAPH + TRACE + SIDECAR) === */
+  .stage-col { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+
+  .subbar {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 36px; padding: 0 14px;
+    border-bottom: 1px solid var(--hairline);
+    background: rgba(127, 127, 127, 0.025);
+    flex-shrink: 0;
+  }
+  .sub-tabs { display: flex; gap: 4px; }
+  .sub-tabs button {
+    border: none; background: transparent; color: var(--ink-3);
+    padding: 4px 9px; border-radius: 7px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .sub-tabs button.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+  .legend { display: flex; align-items: center; gap: 12px; font-size: 11px; color: var(--ink-3); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+  /* Horizontal DAG Canvas */
+  .canvas-wrap {
+    flex: 1; position: relative; overflow: hidden;
+    background-image: radial-gradient(var(--dot-grid) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  #edgeSvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .edge-track { fill: none; stroke: var(--hairline-strong); stroke-width: 1.5; }
+  .edge-beam  { fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-dasharray: 4 8; }
+  .edge-beam.down { stroke: var(--blue);  animation: flowR 0.9s linear infinite; }
+  .edge-beam.up   { stroke: var(--green); animation: flowL 0.9s linear infinite; }
+  .edge-beam.warn { stroke: var(--amber); animation: flowL 1.1s linear infinite; }
+  .edge-beam.idle { stroke: var(--slate); opacity: 0.35; stroke-dasharray: 2 7; }
+  @keyframes flowR { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+  @keyframes flowL { from { stroke-dashoffset: 0; }  to { stroke-dashoffset: 24; } }
+
+  /* Slim, high-density Linear/LangGraph Node Card (Zero Avatars!) */
+  .node {
+    position: absolute; width: 312px;
+    padding: 11px 13px; border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid var(--hairline-strong);
+    box-shadow: var(--shadow-card);
+    cursor: grab; transition: border-color 0.16s, box-shadow 0.16s, background 0.16s;
+  }
+  .node:hover { background: var(--surface-hover); }
+  .node:active { cursor: grabbing; }
+  .node.chief { width: 296px; border-left: 3px solid var(--blue); }
+  .node.status-waiting { border-left: 3px solid var(--amber); }
+  .node.status-running { border-left: 3px solid var(--green); }
+  .node.status-detached { border-style: dashed; opacity: 0.78; }
+  .node.selected { border-color: var(--blue); box-shadow: var(--shadow-sel); }
+
+  /* Precision cable ports */
+  .port {
+    position: absolute; top: 50%; transform: translateY(-50%);
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--surface); border: 1.5px solid var(--hairline-strong);
+  }
+  .port.out { right: -4.5px; border-color: var(--blue); }
+  .port.in  { left: -4.5px; }
+  .node.status-running .port.in { border-color: var(--green); }
+  .node.status-waiting .port.in { border-color: var(--amber); }
+
+  .n-row1 { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+  .s-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--slate); }
+  .s-dot.running { background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); animation: sPulse 2s ease-in-out infinite; }
+  .s-dot.waiting { background: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); animation: sPulse 1.5s ease-in-out infinite; }
+  .s-dot.idle    { background: var(--blue); opacity: 0.75; }
+  @keyframes sPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+  .n-code { font-size: 11px; font-weight: 700; color: var(--ink-3); letter-spacing: 0.03em; }
+  .n-name { font-size: 12.5px; font-weight: 650; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .n-agent {
+    margin-left: auto; font-size: 10px; font-weight: 650; padding: 1px 6px; border-radius: 5px;
+    background: var(--mono-bg); color: var(--ink-2); letter-spacing: 0.03em; flex-shrink: 0;
+  }
+  .n-clock { font-size: 10.5px; color: var(--ink-3); flex-shrink: 0; }
+
+  /* Row 2: Thin 4-segment progress bar + stage + skills */
+  .n-row2 { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+  .seg-prog { display: flex; gap: 2px; width: 44px; flex-shrink: 0; }
+  .seg-prog i { flex: 1; height: 3px; border-radius: 2px; background: var(--hairline-strong); display: block; }
+  .seg-prog i.done { background: var(--green); }
+  .seg-prog i.cur  { background: var(--blue); }
+  .n-stage { font-size: 11px; font-weight: 600; color: var(--ink-2); flex-shrink: 0; }
+  .n-skills { display: flex; gap: 4px; overflow: hidden; min-width: 0; }
+  .sk-tag {
+    font-size: 10px; color: var(--ink-2); background: var(--mono-bg);
+    padding: 1px 6px; border-radius: 4px; white-space: nowrap;
+  }
+
+  /* Row 3: Single-line live atomic action */
+  .n-action {
+    font-size: 11px; color: var(--ink-2);
+    padding: 4px 7px; border-radius: 6px; background: var(--mono-bg);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .node.status-waiting .n-action { background: var(--amber-soft); color: var(--amber); font-weight: 600; }
+
+  /* Subtle inline edge label (minimalist, never bulky) */
+  .edge-lbl {
+    position: absolute; transform: translate(-50%, -50%);
+    font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px;
+    background: var(--chrome-bg); border: 1px solid var(--hairline);
+    color: var(--ink-2); white-space: nowrap; pointer-events: none;
+  }
+  .edge-lbl.down { color: var(--blue); }
+  .edge-lbl.up   { color: var(--green); }
+  .edge-lbl.warn { color: var(--amber); border-color: var(--amber-soft); }
+
+  /* Trace Table View (APM / Temporal Style) */
+  .trace-wrap { flex: 1; overflow-y: auto; padding: 12px 14px; display: none; flex-direction: column; gap: 6px; }
+  .trace-wrap.active { display: flex; }
+  .trace-row {
+    display: grid; grid-template-columns: 18px 92px 100px 64px 96px 1fr 140px;
+    align-items: center; gap: 10px;
+    padding: 9px 12px; border-radius: 10px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    cursor: pointer; transition: border-color 0.14s;
+  }
+  .trace-row:hover { border-color: var(--hairline-strong); }
+  .trace-row.selected { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue-soft); }
+  .trace-row.warn { border-left: 3px solid var(--amber); }
+  .trace-head {
+    display: grid; grid-template-columns: 18px 92px 100px 64px 96px 1fr 140px;
+    gap: 10px; padding: 2px 12px 6px; font-size: 10.5px; font-weight: 650; color: var(--ink-3);
+    text-transform: uppercase; letter-spacing: 0.04em;
+  }
+
+  /* Minimal Bottom Trace Footer */
+  .trace-foot {
+    height: 30px; padding: 0 14px;
+    display: flex; align-items: center; gap: 10px;
+    border-top: 1px solid var(--hairline);
+    background: var(--chrome-bg);
+    font-size: 11px; color: var(--ink-2);
+    white-space: nowrap; overflow: hidden; flex-shrink: 0;
+  }
+
+  /* === RIGHT TELEMETRY DASHBOARD SIDECAR === */
+  .sidecar {
+    width: 392px; flex-shrink: 0;
+    background: var(--chrome-bg);
+    border-left: 1px solid var(--hairline);
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    display: flex; flex-direction: column;
+    padding: 14px 15px; gap: 11px; overflow: hidden;
+  }
+
+  /* 1. Status Hero Gauge Card */
+  .dash-hero {
+    display: flex; align-items: center; gap: 14px;
+    padding: 12px 14px; border-radius: 14px;
+    background: var(--surface); border: 1px solid var(--hairline-strong);
+    box-shadow: var(--shadow-card);
+  }
+  .dash-hero.running  { border-color: rgba(15, 157, 110, 0.35); background: linear-gradient(135deg, var(--surface) 60%, var(--green-soft)); }
+  .dash-hero.waiting  { border-color: rgba(217, 119, 6, 0.45);  background: linear-gradient(135deg, var(--surface) 55%, var(--amber-soft)); }
+  .dash-hero.idle     { border-color: rgba(37, 99, 235, 0.25); }
+  .dash-hero.detached { opacity: 0.85; }
+
+  .gauge-wrap { position: relative; width: 64px; height: 64px; flex-shrink: 0; }
+  .gauge-wrap svg { transform: rotate(-90deg); width: 64px; height: 64px; }
+  .gauge-bg { fill: none; stroke: var(--hairline-strong); stroke-width: 5.5; }
+  .gauge-fg { fill: none; stroke-width: 5.5; stroke-linecap: round; transition: stroke-dashoffset 0.5s cubic-bezier(0.22,1,0.36,1), stroke 0.3s; }
+  .gauge-val {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    font-size: 13.5px; font-weight: 750; color: var(--ink);
+  }
+  .gauge-sub { font-size: 8.5px; font-weight: 600; color: var(--ink-3); margin-top: -1px; }
+
+  .hero-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+  .hero-state-pill {
+    display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
+    padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+  }
+  .hero-state-pill.running  { background: var(--green-soft); color: var(--green); }
+  .hero-state-pill.waiting  { background: var(--amber-soft); color: var(--amber); }
+  .hero-state-pill.idle     { background: var(--blue-soft);  color: var(--blue); }
+  .hero-state-pill.detached { background: var(--mono-bg);    color: var(--ink-3); }
+  .hero-name-row { display: flex; align-items: center; gap: 6px; }
+  .hero-name { font-size: 14.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero-proj { font-size: 11px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 2. 3-Column Bento KPI Strip */
+  .kpi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .kpi-tile {
+    padding: 9px 11px; border-radius: 11px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    display: flex; flex-direction: column; gap: 3px; min-width: 0;
+  }
+  .kpi-tile.alert { border-color: rgba(217, 119, 6, 0.45); background: var(--amber-soft); }
+  .kpi-k { font-size: 10px; font-weight: 650; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.04em; }
+  .kpi-v { font-size: 13px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi-v.ok { color: var(--green); }
+  .kpi-v.warn { color: var(--amber); }
+  .kpi-sub { font-size: 10px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 3. Current Action Spotlight */
+  .spotlight {
+    padding: 9px 11px; border-radius: 11px;
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-left: 3px solid var(--blue);
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .spotlight.running { border-left-color: var(--green); }
+  .spotlight.waiting { border-left-color: var(--amber); background: var(--amber-soft); }
+  .spot-k { font-size: 10px; font-weight: 700; color: var(--ink-3); letter-spacing: 0.04em; }
+  .spot-v { font-size: 12px; font-weight: 600; color: var(--ink); line-height: 1.4; }
+
+  .sc-label { font-size: 10px; font-weight: 700; color: var(--ink-3); letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; }
+  .sc-loop-mini {
+    font-size: 11.5px; color: var(--ink-2); line-height: 1.45;
+    padding: 7px 10px; border-radius: 9px; background: var(--surface); border: 1px solid var(--hairline);
+  }
+  .term-box {
+    flex: 1; min-height: 120px;
+    background: var(--term-bg); border: 1px solid var(--hairline);
+    border-radius: 10px; padding: 9px 11px;
+    font-size: 11px; line-height: 1.5; color: var(--ink);
+    overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+    user-select: text;
+  }
+  .log-ok   { color: var(--green); font-weight: 600; }
+  .log-warn { color: var(--amber); font-weight: 600; }
+  .log-cmd  { color: var(--blue); }
+  .log-dim  { color: var(--ink-3); }
+
+  /* === VIEW 2: SESSION HUB === */
+  .hub-layout { display: flex; width: 100%; height: 100%; }
+  .hub-side {
+    width: 220px; flex-shrink: 0; border-right: 1px solid var(--hairline);
+    background: rgba(127, 127, 127, 0.03);
+    padding: 12px 10px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .hub-agent-tabs { display: flex; gap: 4px; }
+  .hub-agent-tabs button {
+    flex: 1; border: 1px solid var(--hairline); background: var(--surface); color: var(--ink-2);
+    padding: 5px 8px; border-radius: 8px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .hub-agent-tabs button.active { background: var(--blue); color: #fff; border-color: transparent; }
+  .folder-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .folder-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 9px; border-radius: 8px; cursor: pointer; font-size: 12px; color: var(--ink);
+  }
+  .folder-item:hover { background: var(--mono-bg); }
+  .folder-item.active { background: var(--blue-soft); color: var(--blue); font-weight: 650; }
+  .folder-cnt { font-size: 10.5px; color: var(--ink-3); }
+
+  .hub-main { flex: 1; display: flex; flex-direction: column; padding: 12px 14px; gap: 10px; min-width: 0; }
+  .hub-search-row { display: flex; gap: 8px; align-items: center; }
+  .hub-search {
+    flex: 1; border: 1px solid var(--hairline); background: var(--surface); color: var(--ink);
+    padding: 6px 11px; border-radius: 9px; font-size: 12px; outline: none; user-select: text;
+  }
+  .conv-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+  .conv-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--hairline);
+    cursor: pointer;
+  }
+  .conv-card:hover { border-color: var(--blue); }
+  .conv-left { min-width: 0; flex: 1; }
+  .conv-title { font-weight: 600; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conv-sub { font-size: 10.5px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conv-actions { display: flex; gap: 4px; flex-shrink: 0; }
+  .mini-btn {
+    border: 1px solid var(--hairline); background: var(--chrome-bg); color: var(--ink-2);
+    padding: 2px 7px; border-radius: 6px; font-size: 10.5px; cursor: pointer;
+  }
+  .mini-btn:hover { border-color: var(--blue); color: var(--blue); }
+  .mini-btn.danger:hover { border-color: var(--rose); color: var(--rose); }
+
+  /* Modal & Toast */
+  .modal-mask {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.22);
+    backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 99;
+  }
+  .modal-mask.open { display: flex; }
+  .modal-box {
+    width: 400px; max-width: 92%; padding: 16px; border-radius: 14px;
+    background: var(--surface-hover); border: 1px solid var(--hairline-strong);
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.22);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label { font-size: 11px; color: var(--ink-3); }
+  .field input {
+    border: 1px solid var(--hairline-strong); background: var(--surface); color: var(--ink);
+    padding: 6px 10px; border-radius: 8px; font-size: 12px; outline: none; user-select: text;
+  }
+  .modal-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+  .toast {
+    position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%);
+    background: var(--surface-hover); border: 1px solid var(--hairline-strong);
+    padding: 6px 13px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    box-shadow: var(--shadow-card); opacity: 0; pointer-events: none; transition: opacity 0.18s; z-index: 120;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Liquid Glass Control Topbar -->
+  <div class="topbar" id="topbar" onmousedown="startWindowDrag(event)">
+    <div class="tb-left">
+      <span class="tb-title">RexHarness 中控室</span>
+      <span class="tb-sep"></span>
+      <span class="tb-proj" id="tbProj">当前协作工作区</span>
+      <div class="status-strip" id="statusStrip"></div>
+    </div>
+
+    <div class="seg">
+      <button id="tabCanvasBtn" class="active" onclick="switchTab('canvas')">编排中控</button>
+      <button id="tabHubBtn" onclick="switchTab('hub')">会话管理</button>
+    </div>
+
+    <div class="tb-right">
+      <button id="attachBtn" class="ctrl-btn active" onclick="toggleAttachRex()">贴合 Rex</button>
+      <button class="ctrl-btn" onclick="manualRefresh()" title="刷新">⟳</button>
+    </div>
+  </div>
+
+  <!-- VIEW 1: CONTROL PLANE -->
+  <div id="viewCanvas" class="view active">
+    <div class="stage-col">
+      <!-- Sub-toolbar: Graph vs Trace view switcher + semantic legend -->
+      <div class="subbar">
+        <div class="sub-tabs">
+          <button id="modeGraphBtn" class="active" onclick="setPlaneMode('graph')">◇ 拓扑图</button>
+          <button id="modeTraceBtn" onclick="setPlaneMode('trace')">≡ 追踪列表</button>
+        </div>
+        <div class="legend">
+          <span><i class="s-dot running" style="animation:none"></i>运行</span>
+          <span><i class="s-dot idle"></i>派发/待命</span>
+          <span><i class="s-dot waiting" style="animation:none"></i>需确认</span>
+          <span><i class="s-dot"></i>离线</span>
+        </div>
+      </div>
+
+      <!-- Horizontal DAG Graph -->
+      <div class="canvas-wrap" id="canvasWrap">
+        <svg id="edgeSvg"></svg>
+        <div id="edgePillsLayer"></div>
+        <div id="nodesLayer"></div>
+      </div>
+
+      <!-- APM / Temporal-style Trace List -->
+      <div class="trace-wrap" id="traceWrap"></div>
+
+      <!-- Minimal single-line live event strip -->
+      <div class="trace-foot" id="traceFoot">
+        <span class="mono" style="color:var(--ink-3)">LIVE</span>
+        <span id="traceFootText">等待 Rex 终端中 Chief Bot 派发任务…</span>
+      </div>
+    </div>
+
+    <!-- Right Telemetry Dashboard Sidecar -->
+    <div class="sidecar" id="sidecar">
+      <!-- 1. Hero Status Gauge -->
+      <div class="dash-hero" id="dashHero">
+        <div class="gauge-wrap">
+          <svg viewBox="0 0 64 64">
+            <circle class="gauge-bg" cx="32" cy="32" r="26"></circle>
+            <circle class="gauge-fg" id="gaugeArc" cx="32" cy="32" r="26" stroke-dasharray="163.36" stroke-dashoffset="163.36"></circle>
+          </svg>
+          <div class="gauge-val"><span id="gaugePct" class="mono">0%</span><span class="gauge-sub">进度</span></div>
+        </div>
+        <div class="hero-info">
+          <div class="hero-state-pill" id="heroPill"><span class="s-dot" id="scDot"></span><span id="heroStateText">待命</span></div>
+          <div class="hero-name-row">
+            <span class="n-code mono" id="scCode">CHIEF-01</span>
+            <span class="hero-name" id="scName">总控官</span>
+            <span class="n-agent mono" id="scAgent">CODEX</span>
+          </div>
+          <div class="hero-proj" id="heroProj">项目：当前协作工作区</div>
+        </div>
+      </div>
+
+      <!-- 2. 2x2 Bento KPI Grid -->
+      <div class="kpi-grid" id="kpiGrid"></div>
+
+      <!-- 3. Current Atomic Action Spotlight -->
+      <div class="spotlight" id="scSpotlight">
+        <div class="spot-k">此刻正在执行</div>
+        <div class="spot-v" id="scSpotVal">等待任务派发…</div>
+      </div>
+
+      <!-- 4. Skills + Minimal Loop + Actions -->
+      <div>
+        <div class="sc-label"><span>最小 Loop 与 Skills</span><span id="scActions" style="display:flex;gap:5px"></span></div>
+        <div class="sc-loop-mini" id="scLoopMini"></div>
+      </div>
+
+      <!-- 5. Semantic Highlighted Live Log -->
+      <div style="display:flex;flex-direction:column;flex:1;min-height:0">
+        <div class="sc-label"><span>Rex 实时终端流</span><span class="mono" style="font-weight:500" id="scTermStatus">LIVE</span></div>
+        <div class="term-box mono" id="scTerm">等待员工上线…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW 2: SESSION HUB -->
+  <div id="viewHub" class="view">
+    <div class="hub-layout">
+      <div class="hub-side">
+        <div class="hub-agent-tabs">
+          <button id="hubAgyBtn" class="active" onclick="setHubAgent('agy')">Antigravity</button>
+          <button id="hubCdxBtn" onclick="setHubAgent('codex')">Codex</button>
+        </div>
+        <div class="folder-list" id="hubFolders"></div>
+        <button class="ctrl-btn" onclick="openNewFolderModal()">+ 新建文件夹</button>
+      </div>
+      <div class="hub-main">
+        <div class="hub-search-row">
+          <input id="hubSearch" class="hub-search" placeholder="搜索当前 Agent 下的对话标题、别名或目录…" oninput="renderHub()" />
+          <button class="ctrl-btn primary" onclick="newHubChat()">+ 新建对话</button>
+        </div>
+        <div class="conv-list" id="hubConvs"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask" id="modalMask" onclick="if(event.target===this) closeModal()">
+  <div class="modal-box" id="modalBox"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const STAGES = ['规划', '调研', '执行', '验收'];
+let activeTab = 'canvas';
+let planeMode = 'graph'; // 'graph' | 'trace'
+let canvasState = { nodes: [], edges: [], events: [] };
+let selectedNodeId = 'chief-1';
+let dragging = null;
+let attachToRex = true;
+let demoOn = false;
+
+let hubData = { folders: [], conversations: [] };
+let hubAgent = 'agy';
+let hubFolder = '__uncat__';
+let expandedSched = {};
+
+function startWindowDrag(e) {
+  if (e.target.closest('button, input, select')) return;
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.windowDrag) {
+    window.webkit.messageHandlers.windowDrag.postMessage('drag');
+  }
+}
+
+function toggleAttachRex() {
+  attachToRex = !attachToRex;
+  const btn = document.getElementById('attachBtn');
+  btn.classList.toggle('active', attachToRex);
+  btn.textContent = attachToRex ? '贴合 Rex' : '自由悬浮';
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.attachMode) {
+    window.webkit.messageHandlers.attachMode.postMessage(attachToRex ? 'on' : 'off');
+  }
+  toast(attachToRex ? '已开启贴合 Rex 模式' : '已切为自由悬浮窗口');
+}
+
+async function toggleDemo() {
+  demoOn = !demoOn;
+  try {
+    const res = await api('/api/canvas/demo', { enabled: demoOn });
+    demoOn = !!res.demo;
+    syncDemoBtn();
+    await pollCanvas();
+    toast(demoOn ? '已开启实时协作演示' : '已切回真实 Rex 监视');
+  } catch (e) { toast(e.message); }
+}
+
+function syncDemoBtn() {
+  const btn = document.getElementById('demoBtn');
+  btn.classList.toggle('active', demoOn);
+  btn.textContent = demoOn ? '⏹ 演示中' : '▶ 演示';
+}
+
+function setPlaneMode(m) {
+  planeMode = m;
+  document.getElementById('modeGraphBtn').classList.toggle('active', m === 'graph');
+  document.getElementById('modeTraceBtn').classList.toggle('active', m === 'trace');
+  document.getElementById('canvasWrap').style.display = m === 'graph' ? 'block' : 'none';
+  document.getElementById('traceWrap').classList.toggle('active', m === 'trace');
+  renderCanvas();
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._tTimer);
+  window._tTimer = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+async function api(path, body) {
+  const opts = body !== undefined
+    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+    : { method: 'GET' };
+  const res = await fetch(path, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '请求失败');
+  return data;
+}
+
+function switchTab(t) {
+  activeTab = t;
+  document.getElementById('tabCanvasBtn').classList.toggle('active', t === 'canvas');
+  document.getElementById('tabHubBtn').classList.toggle('active', t === 'hub');
+  document.getElementById('viewCanvas').classList.toggle('active', t === 'canvas');
+  document.getElementById('viewHub').classList.toggle('active', t === 'hub');
+  if (t === 'hub') loadHub();
+  else renderCanvas();
+}
+
+async function manualRefresh() {
+  if (activeTab === 'canvas') { await pollCanvas(); toast('已同步状态'); }
+  else { hubData = await api('/api/hub/refresh', {}); renderHub(); toast('会话已同步'); }
+}
+
+function segProgHTML(idx) {
+  let s = '<span class="seg-prog">';
+  for (let i = 0; i < 4; i++) {
+    const cls = i < idx ? 'done' : (i === idx ? 'cur' : '');
+    s += `<i class="${cls}"></i>`;
+  }
+  return s + '</span>';
+}
+
+function elapsedLabel(n) {
+  if (n.status === 'detached') return 'offline';
+  if (!n.last_delta_at) return 'active';
+  const sec = Math.max(1, Math.floor((Date.now() - new Date(n.last_delta_at).getTime()) / 1000));
+  if (sec < 60) return `${sec}s`;
+  return `${Math.floor(sec/60)}m ${sec%60}s`;
+}
+
+// ================= CONTROL PLANE =================
+async function pollCanvas() {
+  try {
+    const st = await api('/api/canvas/state');
+    demoOn = (st.title || '').includes('演示');
+    syncDemoBtn();
+    if (dragging) {
+      const dn = st.nodes.find(n => n.id === dragging.id);
+      if (dn) { dn.x = dragging.x; dn.y = dragging.y; }
+    }
+    canvasState = st;
+    if (!canvasState.nodes.find(n => n.id === selectedNodeId) && canvasState.nodes.length) {
+      selectedNodeId = canvasState.nodes[0].id;
+    }
+    renderCanvas();
+    if (activeTab === 'canvas' && selectedNodeId) {
+      const cap = await api('/api/canvas/node/capture?id=' + encodeURIComponent(selectedNodeId));
+      const box = document.getElementById('scTerm');
+      const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      box.innerHTML = formatLogHTML(cap.output || '（暂无输出）');
+      if (atBottom) box.scrollTop = box.scrollHeight;
+    }
+  } catch (e) {}
+}
+
+function renderCanvas() {
+  const nodes = canvasState.nodes || [];
+  const edges = canvasState.edges || [];
+
+  // Project & semantic top status strip
+  const proj = (nodes[0] && nodes[0].project) || '当前协作工作区';
+  document.getElementById('tbProj').textContent = proj;
+  const runCnt = nodes.filter(n => n.status === 'running').length;
+  const warnCnt = nodes.filter(n => n.status === 'waiting').length;
+  let strip = `<span class="metric-chip mono">${nodes.length} 节点</span>`;
+  if (runCnt > 0) strip += `<span class="metric-chip run"><i class="s-dot running" style="width:6px;height:6px;box-shadow:none"></i>${runCnt} 运行</span>`;
+  if (warnCnt > 0) strip += `<span class="metric-chip warn"><i class="s-dot waiting" style="width:6px;height:6px;box-shadow:none"></i>${warnCnt} 需确认</span>`;
+  document.getElementById('statusStrip').innerHTML = strip;
+
+  // Bottom single-line live trace footer
+  const evs = canvasState.events || [];
+  if (evs.length > 0) {
+    const e0 = evs[0];
+    document.getElementById('traceFootText').innerHTML =
+      `<span class="mono" style="color:var(--ink-3)">${esc(e0.time)}</span> ` +
+      `<b>${esc(e0.from)} → ${esc(e0.to)}</b> · ${esc(e0.text)}`;
+  }
+
+  if (planeMode === 'graph') renderGraph(nodes, edges);
+  else renderTrace(nodes);
+
+  renderSidecar();
+}
+
+function renderGraph(nodes, edges) {
+  const svg = document.getElementById('edgeSvg');
+  const pillsLayer = document.getElementById('edgePillsLayer');
+  const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+  let svgHTML = '';
+  let pillsHTML = '';
+
+  edges.forEach(e => {
+    const a = byId[e.from], b = byId[e.to];
+    if (!a || !b) return;
+    const aW = a.role === 'chief' ? 296 : 312;
+    const x1 = a.x + aW;
+    const y1 = a.y + 52;
+    const x2 = b.x;
+    const y2 = b.y + 52;
+    const dx = Math.max(54, Math.abs(x2 - x1) * 0.50);
+    const dDown = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+    const dUp   = `M ${x2} ${y2} C ${x2 - dx} ${y2}, ${x1 + dx} ${y1}, ${x1} ${y1}`;
+
+    const isWarn = b.status === 'waiting';
+    const cls = isWarn ? 'warn' : (e.direction === 'down' ? 'down' : (e.direction === 'up' ? 'up' : 'idle'));
+    svgHTML += `<path class="edge-track" d="${dDown}"/>`;
+    svgHTML += `<path class="edge-beam ${cls}" d="${dDown}"/>`;
+
+    if (cls === 'down') {
+      svgHTML += `<circle r="3" fill="var(--blue)"><animateMotion dur="1.3s" repeatCount="indefinite" path="${dDown}"/></circle>`;
+    } else if (cls === 'up') {
+      svgHTML += `<circle r="3" fill="var(--green)"><animateMotion dur="1.4s" repeatCount="indefinite" path="${dUp}"/></circle>`;
+    } else if (cls === 'warn') {
+      svgHTML += `<circle r="3.2" fill="var(--amber)"><animateMotion dur="1.5s" repeatCount="indefinite" path="${dUp}"/></circle>`;
+    }
+
+    if (e.label && e.active) {
+      const mx = (x1 + x2) / 2;
+      const my = (y1 + y2) / 2;
+      pillsHTML += `<div class="edge-lbl ${cls}" style="left:${mx}px;top:${my}px">${esc(e.label)}</div>`;
+    }
+  });
+  svg.innerHTML = svgHTML;
+  pillsLayer.innerHTML = pillsHTML;
+
+  const layer = document.getElementById('nodesLayer');
+  layer.innerHTML = nodes.map(n => {
+    const isChief = n.role === 'chief';
+    const isSel = n.id === selectedNodeId;
+    const skills = (n.skills || []).slice(0, 2).map(s => `<span class="sk-tag mono">${esc(s)}</span>`).join('');
+    const action = n.last_line || (n.status === 'detached' ? '未接入 · 在 Rex 启动后自动上线' : '等待派发任务');
+    return `
+      <div class="node ${isChief ? 'chief' : ''} ${isSel ? 'selected' : ''} status-${n.status}"
+           style="left:${n.x}px; top:${n.y}px;"
+           onmousedown="startDrag(event, '${n.id}')"
+           onclick="selectNode('${n.id}')">
+        ${isChief ? '<div class="port out"></div>' : '<div class="port in"></div>'}
+        <div class="n-row1">
+          <span class="s-dot ${n.status}"></span>
+          <span class="n-code mono">${esc(n.codename || 'UNIT')}</span>
+          <span class="n-name">${esc(n.name)}</span>
+          <span class="n-agent mono">${(n.agent||'codex').toUpperCase()}</span>
+          <span class="n-clock mono">${elapsedLabel(n)}</span>
+        </div>
+        <div class="n-row2">
+          ${segProgHTML(n.stage_index || 0)}
+          <span class="n-stage">${esc(n.stage || '规划')}</span>
+          <div class="n-skills">${skills}</div>
+        </div>
+        <div class="n-action mono">${esc(action)}</div>
+      </div>`;
+  }).join('');
+}
+
+function renderTrace(nodes) {
+  // Sort: Needs You (waiting) first -> Chief -> Running -> Others
+  const sorted = [...nodes].sort((a, b) => {
+    const rank = n => n.status === 'waiting' ? 0 : (n.role === 'chief' ? 1 : (n.status === 'running' ? 2 : 3));
+    return rank(a) - rank(b);
+  });
+  const wrap = document.getElementById('traceWrap');
+  wrap.innerHTML = `
+    <div class="trace-head">
+      <span></span><span>代号</span><span>角色</span><span>Agent</span><span>进度</span><span>当前动作</span><span>Skill</span>
+    </div>` +
+    sorted.map(n => `
+      <div class="trace-row ${n.id===selectedNodeId?'selected':''} ${n.status==='waiting'?'warn':''}" onclick="selectNode('${n.id}')">
+        <span class="s-dot ${n.status}"></span>
+        <span class="n-code mono">${esc(n.codename)}</span>
+        <span class="n-name">${esc(n.name)}</span>
+        <span class="n-agent mono" style="margin:0;text-align:center">${(n.agent||'codex').toUpperCase()}</span>
+        <span style="display:flex;align-items:center;gap:6px">${segProgHTML(n.stage_index||0)}<span style="font-size:10.5px;color:var(--ink-2)">${esc(n.stage||'')}</span></span>
+        <span class="mono" style="font-size:11px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(n.last_line || '待命')}</span>
+        <span class="n-skills">${(n.skills||[]).slice(0,2).map(s=>`<span class="sk-tag mono">${esc(s)}</span>`).join('')}</span>
+      </div>`).join('');
+}
+
+function selectNode(id) {
+  selectedNodeId = id;
+  renderCanvas();
+  pollCanvas();
+}
+
+function formatLogHTML(raw) {
+  return String(raw || '').split('\n').map(line => {
+    const e = esc(line);
+    if (/PASS|✓|OK\b|已完成/.test(line)) return `<span class="log-ok">${e}</span>`;
+    if (/⚠|WARN|等待|确认|失败|ERROR/i.test(line)) return `<span class="log-warn">${e}</span>`;
+    if (/^\s*(&gt;|>|→|←)/.test(e)) return `<span class="log-cmd">${e}</span>`;
+    if (/^─+|^\[/.test(line.trim())) return `<span class="log-dim">${e}</span>`;
+    return e;
+  }).join('\n');
+}
+
+function renderSidecar() {
+  const n = (canvasState.nodes || []).find(x => x.id === selectedNodeId);
+  if (!n) return;
+
+  const statusMap = {
+    running:  { text: '运行中 · 正在执行', color: 'var(--green)' },
+    waiting:  { text: '需你确认 · 已暂停', color: 'var(--amber)' },
+    idle:     { text: '在线待命 · 已接入', color: 'var(--blue)'  },
+    done:     { text: '已完成 · 本轮闭环', color: 'var(--green)' },
+    detached: { text: '离线 · 未接入窗格', color: 'var(--slate)' },
+  };
+  const sm = statusMap[n.status] || statusMap.detached;
+
+  // 1. Hero Gauge (circular ring 0..100%)
+  const stageIdx = n.stage_index || 0;
+  const pct = n.status === 'done' ? 100 : (n.status === 'detached' ? 0 : Math.min(95, (stageIdx + 1) * 25 - (n.status === 'waiting' ? 5 : 0)));
+  const circ = 2 * Math.PI * 26;
+  const arc = document.getElementById('gaugeArc');
+  arc.style.stroke = sm.color;
+  arc.style.strokeDashoffset = (circ * (1 - pct / 100)).toFixed(1);
+  document.getElementById('gaugePct').textContent = pct + '%';
+
+  document.getElementById('dashHero').className = 'dash-hero ' + n.status;
+  document.getElementById('heroPill').className = 'hero-state-pill ' + n.status;
+  document.getElementById('scDot').className = 's-dot ' + n.status;
+  document.getElementById('heroStateText').textContent = sm.text;
+  document.getElementById('scCode').textContent = n.codename || 'UNIT';
+  document.getElementById('scName').textContent = n.name;
+  document.getElementById('scAgent').textContent = (n.agent || 'codex').toUpperCase();
+  document.getElementById('heroProj').textContent = '项目：' + (n.project || '当前协作工作区');
+
+  // 2. 3-Column KPI Strip (Stage · Alert · Active Skill)
+  const skills = n.skills || [];
+  const mainSkill = skills[0] || '无';
+  const alertCnt = n.status === 'waiting' ? 1 : 0;
+  document.getElementById('kpiGrid').innerHTML = `
+    <div class="kpi-tile">
+      <div class="kpi-k">当前阶段</div>
+      <div class="kpi-v">${stageIdx + 1}/4 · ${esc(n.stage || '规划')}</div>
+      <div style="margin-top:2px">${segProgHTML(stageIdx)}</div>
+    </div>
+    <div class="kpi-tile ${alertCnt ? 'alert' : ''}">
+      <div class="kpi-k">介入状态</div>
+      <div class="kpi-v ${alertCnt ? 'warn' : 'ok'}">${alertCnt ? '⚠ 待确认' : '✓ 正常'}</div>
+      <div class="kpi-sub">${alertCnt ? '需你拍板' : '自动推进中'}</div>
+    </div>
+    <div class="kpi-tile">
+      <div class="kpi-k">活跃 Skill</div>
+      <div class="kpi-v mono" style="font-size:11px">${esc(mainSkill)}</div>
+      <div class="kpi-sub">共 ${skills.length} 个</div>
+    </div>`;
+
+  // 3. Spotlight
+  const spot = document.getElementById('scSpotlight');
+  spot.className = 'spotlight ' + n.status;
+  document.getElementById('scSpotVal').textContent = n.last_line || (n.status === 'detached' ? '未启动：在 Rex 中启动对应 Agent 后自动接入监视' : '在线待命中，等待 Chief Bot 派发指令');
+
+  // 4. Loop + Skills + Action buttons
+  const skChips = skills.length
+    ? '<div class="n-skills" style="flex-wrap:wrap;margin-top:6px">' + skills.map(s => `<span class="sk-tag mono">${esc(s)}</span>`).join('') + '</div>'
+    : '';
+  document.getElementById('scLoopMini').innerHTML =
+    `<div>${esc(n.loop_goal || '—')}</div>${skChips}`;
+
+  const acts = [];
+  if (n.rex_block) {
+    acts.push(`<button class="ctrl-btn primary" style="padding:2px 8px;font-size:10.5px" onclick="focusNode('${n.id}')">↗ 打开窗格</button>`);
+  }
+  acts.push(`<button class="ctrl-btn" style="padding:2px 8px;font-size:10.5px" onclick="openBindModal('${n.id}')">绑定窗格</button>`);
+  document.getElementById('scActions').innerHTML = acts.join('');
+  document.getElementById('scTermStatus').textContent = n.status === 'running' ? '● LIVE' : n.status.toUpperCase();
+}
+
+function startDrag(ev, id) {
+  if (ev.button !== 0) return;
+  const n = canvasState.nodes.find(x => x.id === id);
+  if (!n) return;
+  dragging = { id, startX: ev.clientX, startY: ev.clientY, origX: n.x, origY: n.y, x: n.x, y: n.y, moved: false };
+  window.addEventListener('mousemove', onDrag);
+  window.addEventListener('mouseup', endDrag);
+}
+function onDrag(ev) {
+  if (!dragging) return;
+  const dx = ev.clientX - dragging.startX, dy = ev.clientY - dragging.startY;
+  if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragging.moved = true;
+  dragging.x = Math.max(12, dragging.origX + dx);
+  dragging.y = Math.max(12, dragging.origY + dy);
+  const n = canvasState.nodes.find(x => x.id === dragging.id);
+  if (n) { n.x = dragging.x; n.y = dragging.y; renderCanvas(); }
+}
+async function endDrag() {
+  window.removeEventListener('mousemove', onDrag);
+  window.removeEventListener('mouseup', endDrag);
+  if (!dragging) return;
+  const d = dragging; dragging = null;
+  if (d.moved) { try { await api('/api/canvas/node/update', { id: d.id, x: d.x, y: d.y }); } catch (e) {} }
+}
+
+async function focusNode(id) {
+  try { await api('/api/canvas/node/focus', { id }); toast('已切回 Rex 对应窗格'); }
+  catch (e) { toast(e.message); }
+}
+
+function openModal(html) { document.getElementById('modalBox').innerHTML = html; document.getElementById('modalMask').classList.add('open'); }
+function closeModal() { document.getElementById('modalMask').classList.remove('open'); }
+
+async function openBindModal(nodeId) {
+  const res = await api('/api/canvas/panes');
+  const panes = res.panes || [];
+  const items = panes.length ? panes.map(p => `
+    <div class="conv-card" onclick="doBind('${nodeId}','${p.session_id}','${p.block_id}')">
+      <div class="conv-left">
+        <div class="conv-title">${esc(p.session_label || p.session_id)} · ${esc(p.label || p.block_id.slice(-8))}</div>
+        <div class="conv-sub">${esc(p.snippet || '运行中窗格')}</div>
+      </div>
+      <span class="mini-btn">${p.bound_node_id ? '已绑' : '绑定'}</span>
+    </div>`).join('') : '<div style="color:var(--ink-3);font-size:12px">当前未检测到运行中的 Rex 窗格</div>';
+  openModal(`<h3>绑定 Rex 窗格</h3><div style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:6px">${items}</div><div class="modal-foot"><button class="ctrl-btn" onclick="closeModal()">关闭</button></div>`);
+}
+async function doBind(id, sess, blk) {
+  await api('/api/canvas/node/bind', { id, session_id: sess, block_id: blk });
+  closeModal(); toast('已关联 Rex 窗格'); await pollCanvas();
+}
+
+// ================= HUB LOGIC =================
+async function loadHub() { hubData = await api('/api/hub/state'); renderHub(); }
+function setHubAgent(ag) {
+  hubAgent = ag; hubFolder = '__uncat__';
+  document.getElementById('hubAgyBtn').classList.toggle('active', ag === 'agy');
+  document.getElementById('hubCdxBtn').classList.toggle('active', ag === 'codex');
+  renderHub();
+}
+function renderHub() {
+  const convs = (hubData.conversations || []).filter(c => c.agent === hubAgent);
+  const folders = (hubData.folders || []).filter(f => !f.agent || f.agent === hubAgent);
+  let uncatCnt = 0, archCnt = 0; const schedGroups = new Set(); const fCnt = {};
+  convs.forEach(c => {
+    if (c.archived) { archCnt++; return; }
+    if (c.folder_id) fCnt[c.folder_id] = (fCnt[c.folder_id] || 0) + 1;
+    else if (c.is_scheduled) schedGroups.add(c.schedule_group || '定时任务');
+    else uncatCnt++;
+  });
+  const fHtml = folders.map(f => `<div class="folder-item ${hubFolder===f.id?'active':''}" onclick="hubFolder='${f.id}';renderHub()"><span>${esc(f.name)}</span><span class="folder-cnt mono">${fCnt[f.id]||0}</span></div>`);
+  fHtml.push(`<div class="folder-item ${hubFolder==='__uncat__'?'active':''}" onclick="hubFolder='__uncat__';renderHub()"><span>未归类</span><span class="folder-cnt mono">${uncatCnt}</span></div>`);
+  if (schedGroups.size > 0) fHtml.push(`<div class="folder-item ${hubFolder==='__sched__'?'active':''}" onclick="hubFolder='__sched__';renderHub()"><span>定时任务</span><span class="folder-cnt mono">${schedGroups.size}</span></div>`);
+  fHtml.push(`<div class="folder-item ${hubFolder==='__archived__'?'active':''}" onclick="hubFolder='__archived__';renderHub()"><span>已归档</span><span class="folder-cnt mono">${archCnt}</span></div>`);
+  document.getElementById('hubFolders').innerHTML = fHtml.join('');
+
+  const q = document.getElementById('hubSearch').value.trim().toLowerCase();
+  const list = convs.filter(c => {
+    if (q && !(c.alias + ' ' + c.auto_title + ' ' + c.title + ' ' + c.cwd).toLowerCase().includes(q)) return false;
+    if (hubFolder === '__archived__') return c.archived;
+    if (c.archived) return false;
+    if (hubFolder === '__uncat__') return !c.folder_id && !c.is_scheduled;
+    if (hubFolder === '__sched__') return !c.folder_id && c.is_scheduled;
+    return c.folder_id === hubFolder;
+  });
+
+  const el = document.getElementById('hubConvs');
+  if (hubFolder === '__sched__') {
+    const groups = {};
+    list.forEach(c => { const g = c.schedule_group || '定时任务'; (groups[g] = groups[g] || []).push(c); });
+    el.innerHTML = Object.entries(groups).map(([g, runs]) => {
+      const exp = !!expandedSched[g];
+      let html = `<div class="conv-card" onclick="expandedSched['${escAttr(g)}']=!expandedSched['${escAttr(g)}'];renderHub()">
+        <div class="conv-left"><div class="conv-title">${exp?'▾':'▸'} ${esc(g)}</div><div class="conv-sub">共 ${runs.length} 次运行</div></div>
+        <div class="conv-actions"><button class="mini-btn" onclick="event.stopPropagation();openHubConv('${runs[0].key}')">打开最新</button></div>
+      </div>`;
+      if (exp) html += runs.slice(0, 12).map(r => convCardHTML(r, true)).join('');
+      return html;
+    }).join('') || '<div style="color:var(--ink-3)">暂无定时任务</div>';
+    return;
+  }
+  el.innerHTML = list.map(c => convCardHTML(c, false)).join('') || '<div style="color:var(--ink-3)">当前文件夹暂无对话</div>';
+}
+
+function convCardHTML(c, child) {
+  const title = c.alias || c.auto_title || c.title || '未命名对话';
+  return `<div class="conv-card" style="${child?'margin-left:16px':''}" ondblclick="openHubConv('${c.key}')">
+    <div class="conv-left"><div class="conv-title">${c.live_block?'● ':''}${esc(title)}${c.pinned?' ★':''}</div><div class="conv-sub mono">${esc(c.cwd || '~')}</div></div>
+    <div class="conv-actions">
+      <button class="mini-btn" onclick="openHubConv('${c.key}')">打开</button>
+      <button class="mini-btn" onclick="openMoveConvModal('${c.key}')">移入</button>
+      <button class="mini-btn" onclick="openRenameConvModal('${c.key}','${escAttr(title)}')">改名</button>
+      <button class="mini-btn" onclick="toggleHubPin('${c.key}')">★</button>
+      <button class="mini-btn danger" onclick="archiveHubConv('${c.key}')">${c.archived?'恢复':'归档'}</button>
+    </div>
+  </div>`;
+}
+async function openHubConv(key) { try { const r = await api('/api/hub/open', { key }); toast(r.reused ? '已切回 Rex 窗格' : '已在 Rex 新标签恢复'); } catch (e) { toast(e.message); } }
+async function newHubChat() { await api('/api/hub/new', { agent: hubAgent, cwd: '~' }); toast('已在 Rex 新建对话'); }
+async function toggleHubPin(key) { await api('/api/hub/pin', { key }); await loadHub(); }
+async function archiveHubConv(key) { await api('/api/hub/archive', { key }); await loadHub(); toast('已更新归档'); }
+function openNewFolderModal() {
+  openModal(`<h3>在 ${hubAgent==='agy'?'Antigravity':'Codex'} 下新建文件夹</h3>
+    <div class="field"><label>文件夹名称</label><input id="fName" placeholder="例如：Web SaaS 平台" /></div>
+    <div class="field"><label>默认目录（可选）</label><input id="fCwd" placeholder="~/Documents/..." /></div>
+    <div class="modal-foot"><button class="ctrl-btn" onclick="closeModal()">取消</button><button class="ctrl-btn primary" onclick="submitNewFolder()">创建</button></div>`);
+}
+async function submitNewFolder() {
+  const name = document.getElementById('fName').value.trim(); if (!name) return;
+  await api('/api/hub/folder/add', { agent: hubAgent, name, default_cwd: document.getElementById('fCwd').value.trim() });
+  closeModal(); await loadHub(); toast('已新建文件夹');
+}
+function openMoveConvModal(key) {
+  const folders = (hubData.folders || []).filter(f => !f.agent || f.agent === hubAgent);
+  const opts = [`<div class="conv-card" onclick="doMoveConv('${key}','')">移回未归类</div>`]
+    .concat(folders.map(f => `<div class="conv-card" onclick="doMoveConv('${key}','${f.id}')">${esc(f.name)}</div>`));
+  openModal(`<h3>移入文件夹</h3><div style="display:flex;flex-direction:column;gap:6px">${opts.join('')}</div><div class="modal-foot"><button class="ctrl-btn" onclick="closeModal()">取消</button></div>`);
+}
+async function doMoveConv(key, fid) { await api('/api/hub/move', { key, folder_id: fid }); closeModal(); await loadHub(); toast('已归类'); }
+function openRenameConvModal(key, cur) {
+  openModal(`<h3>重命名对话</h3><div class="field"><label>留空恢复 MMDD｜类型｜主题 自动命名</label><input id="rName" value="${esc(cur)}" /></div>
+    <div class="modal-foot"><button class="ctrl-btn" onclick="closeModal()">取消</button><button class="ctrl-btn primary" onclick="doRenameConv('${key}')">保存</button></div>`);
+}
+async function doRenameConv(key) { await api('/api/hub/rename', { key, alias: document.getElementById('rName').value }); closeModal(); await loadHub(); toast('已改名'); }
+
+function esc(s) { return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+function escAttr(s) { return esc(s).replace(/\\/g, '\\\\'); }
+
+pollCanvas();
+setInterval(pollCanvas, 2000);
+</script>
+</body>
+</html>
