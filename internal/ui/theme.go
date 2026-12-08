@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -14,32 +13,26 @@ import (
 )
 
 func init() {
-	// Background Rex tabs (`--focus=false`) may not answer OSC 11 before lipgloss probes it,
-	// causing AdaptiveColor to falsely fall back to Dark mode on Light Warm Paper Minimal.
-	// Respect REX_HUB_THEME override, otherwise follow macOS AppleInterfaceStyle.
+	// Rex terminals use a dark charcoal canvas even when macOS system appearance is Light.
+	// Default to Dark mode unless REX_HUB_THEME=light is explicitly requested.
 	if v := strings.ToLower(strings.TrimSpace(os.Getenv("REX_HUB_THEME"))); v == "light" {
 		lipgloss.SetHasDarkBackground(false)
 		return
-	} else if v == "dark" {
-		lipgloss.SetHasDarkBackground(true)
-		return
 	}
-	out, err := exec.Command("defaults", "read", "-g", "AppleInterfaceStyle").Output()
-	isDark := err == nil && strings.Contains(strings.ToLower(string(out)), "dark")
-	lipgloss.SetHasDarkBackground(isDark)
+	lipgloss.SetHasDarkBackground(true)
 }
 
 // Liquid Glass palette tailored for Rex's native Glass Panes + Warm Paper Minimal / Obsidian Care.
 // Leaves the outer canvas transparent so macOS Liquid Glass vibrancy shines through cleanly.
 var (
-	colText      = lipgloss.AdaptiveColor{Light: "#262930", Dark: "#E6E4DE"}
-	colMuted     = lipgloss.AdaptiveColor{Light: "#7B8290", Dark: "#8E96A4"}
-	colGlassEdge = lipgloss.AdaptiveColor{Light: "#CDD5DF", Dark: "#445060"}
-	colDivider   = lipgloss.AdaptiveColor{Light: "#DDD9CE", Dark: "#343C48"}
-	colAccent    = lipgloss.AdaptiveColor{Light: "#3B6EA5", Dark: "#7AB0F5"}
-	colSelBg     = lipgloss.AdaptiveColor{Light: "#E5EEF8", Dark: "#24364C"}
-	colPillBg    = lipgloss.AdaptiveColor{Light: "#EDEBE4", Dark: "#252C37"}
-	colModalBg   = lipgloss.AdaptiveColor{Light: "#F9F8F4", Dark: "#1B212A"}
+	colText      = lipgloss.AdaptiveColor{Light: "#262930", Dark: "#EAE8E1"}
+	colMuted     = lipgloss.AdaptiveColor{Light: "#7B8290", Dark: "#959FAE"}
+	colGlassEdge = lipgloss.AdaptiveColor{Light: "#CDD5DF", Dark: "#3B4657"}
+	colDivider   = lipgloss.AdaptiveColor{Light: "#DDD9CE", Dark: "#2C3442"}
+	colAccent    = lipgloss.AdaptiveColor{Light: "#3B6EA5", Dark: "#7AB4F8"}
+	colSelBg     = lipgloss.AdaptiveColor{Light: "#E5EEF8", Dark: "#22354D"}
+	colPillBg    = lipgloss.AdaptiveColor{Light: "#EDEBE4", Dark: "#222935"}
+	colModalBg   = lipgloss.AdaptiveColor{Light: "#F9F8F4", Dark: "#181E27"}
 	colAgy       = lipgloss.AdaptiveColor{Light: "#4B6D91", Dark: "#7FB0DE"}
 	colCodex     = lipgloss.AdaptiveColor{Light: "#3B7A5E", Dark: "#6BC29C"}
 	colClaude    = lipgloss.AdaptiveColor{Light: "#9A6B2F", Dark: "#D8A45D"}

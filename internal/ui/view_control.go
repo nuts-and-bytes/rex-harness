@@ -14,10 +14,10 @@ import (
 
 // Elevated GUI card colors layered softly over Rex's Warm Paper Minimal / Obsidian Care background.
 var (
-	colCardSurface  = lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#232833"}
-	colLogSurface   = lipgloss.AdaptiveColor{Light: "#FBF9F5", Dark: "#1A1E26"}
-	colCardBorder   = lipgloss.AdaptiveColor{Light: "#DDD9CE", Dark: "#384050"}
-	colPrimaryBg    = lipgloss.AdaptiveColor{Light: "#4B6D91", Dark: "#5C8CC2"}
+	colCardSurface  = lipgloss.AdaptiveColor{Light: "#FFFFFF", Dark: "#1D222C"}
+	colLogSurface   = lipgloss.AdaptiveColor{Light: "#FBF9F5", Dark: "#151921"}
+	colCardBorder   = lipgloss.AdaptiveColor{Light: "#DDD9CE", Dark: "#313A4A"}
+	colPrimaryBg    = lipgloss.AdaptiveColor{Light: "#4B6D91", Dark: "#3D6A9E"}
 	colGreenPillBg  = lipgloss.AdaptiveColor{Light: "#E6F5EE", Dark: "#1B3B2E"}
 	colAmberPillBg  = lipgloss.AdaptiveColor{Light: "#FEF3DC", Dark: "#3F2E14"}
 	colBluePillBg   = lipgloss.AdaptiveColor{Light: "#E5EFFC", Dark: "#1D324D"}
