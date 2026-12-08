@@ -9,7 +9,7 @@
 <p>
   <a href="docs/ARCHITECTURE.md"><strong>架构白皮书</strong></a> ·
   <a href="docs/architecture-explorer.html"><strong>交互式架构浏览器</strong></a> ·
-  <a href="https://blog.heystone.site/posts/rexharness在本地终端跑一套会自进化的-super-agent.html"><strong>技术深度长文 ↗</strong></a> ·
+  <a href="https://blog.heystone.site/posts/rex-harness-local-super-agent-and-rsi-flywheel.html"><strong>技术深度长文 ↗</strong></a> ·
   <a href="#快速开始3-分钟跑通"><strong>3 分钟上手</strong></a> ·
   <a href="#english"><strong>English</strong></a>
 </p>
