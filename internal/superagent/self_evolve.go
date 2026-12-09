@@ -432,12 +432,13 @@ func (r *Runtime) buildProactiveDiscoveryPrompt(now time.Time, activeCnt int, qu
 	}
 	prompt = fmt.Sprintf(
 		"[自进化前瞻巡检 · 人机双向复盘] 项目「%s」在 %s（%s）收尾后已告一段落（累计 %d 个助手、返工追单 %d 次、失败 %d 次；最近交付：%s）。"+
-			"请不要被动等待，也不要写客套话；结合本轮真实对话与执行过程，主动向老板输出一份精炼的「人机双向进化复盘」，严格覆盖 3 部分："+
-			"【1. 项目换路与盲区复盘】回顾刚才走过的路径，指出 1~2 个本可以用不同方式/更短路径处理的地方、隐性盲区，以及下一次做同类事的更优打法；"+
-			"【2. 给老板的协同反馈】坦诚指出本轮老板前后指令中存在的隐性矛盾/冲突、需求描述不够清晰导致返工或偏差之处，或下达指令/拆任务方式不是最优解的地方，并给出下次更省心的指令范式；"+
-			"【3. 拓展 Know-How】补充 1~2 个与当前项目强相关、老板之前可能不知道的实战 Know-How（底层原理/工具技巧/行业成熟做法）。"+
-			"每条只用 2 句话讲透；如有值得顺手落地的小改进标出编号，供老板回编号拍板或直接忽略。",
-		proj, latestDone.Codename, latestDone.Role, projWorkers, projSteers, projFailed, summarySnippet,
+			"请不要被动等待，也不要把结论一锅端全写成文字规则；结合本轮真实对话与执行过程，主动向老板输出一份精炼的「人机双向进化复盘」，严格覆盖 3 部分 + 1 份分流落地清单："+
+			"【1. 项目换路与盲区复盘】指出 1~2 个本可用不同方式/更短路径处理的地方、隐性盲区与下一次更优打法；"+
+			"【2. 给老板的协同反馈】坦诚指出本轮前后指令的隐性冲突、需求边界不够明确导致返工之处，或更省心的开单方式；"+
+			"【3. 拓展 Know-How】补充 1~2 个与当前项目强相关、老板之前可能不知道的实战 Know-How；"+
+			"【4. 4路分流落地清单（禁止全部写规则）】只给 3~5 个带明确去向标签的编号选项：① `[脚本门禁]` 机器能查的坑写进 `.rex/flywheel/checks/` 或代码（不加文字规则）；② `[全局准则]` 跨项目通用防坑用 `rex-hub sa learn --scope global`；③ `[项目准则]` 仅限本项目的约束用 `rex-hub sa learn --scope project`；④ `[个人协同]` 开单习惯与 Know-How 用 `rex-hub sa flywheel co-evolve --kind <开单习惯|know-how|协同避坑> --project %q --note \"...\"` 写入 `~/.config/rex/CO_EVOLUTION.md`（不塞进子助手任务书）。"+
+			"每条限 2 句话讲透，最后请老板直接回复编号（如「1、4」或「全落」）即可自动按各自去向落盘，不回则跳过。",
+		proj, latestDone.Codename, latestDone.Role, projWorkers, projSteers, projFailed, summarySnippet, proj,
 	)
 	return proj, latestDone.ID, prompt, true
 }
@@ -500,6 +501,50 @@ func (r *Runtime) checkProactiveDiscoveryPulse() {
 		l.LastProactiveDoneID[proj] = doneID
 		return nil
 	})
+}
+
+// CoEvolutionDocPath returns the cross-project human-AI co-evolution journal (~/.config/rex/CO_EVOLUTION.md).
+// Kept separate from worker rule injection so personal prompting habits and Know-How never bloat worker briefs.
+func CoEvolutionDocPath() string {
+	return filepath.Join(GlobalConfigDir(), "CO_EVOLUTION.md")
+}
+
+// AppendCoEvolutionNote appends a concise human-AI collaboration habit or Know-How entry to CO_EVOLUTION.md.
+func AppendCoEvolutionNote(kind, project, note string) (string, error) {
+	note = strings.Join(strings.Fields(strings.TrimSpace(note)), " ")
+	if note == "" {
+		return "", fmt.Errorf("协同复盘要点不能为空（请传 --note）")
+	}
+	kind = strings.TrimSpace(kind)
+	if kind == "" {
+		kind = "开单习惯"
+	}
+	project = strings.TrimSpace(project)
+	if project == "" {
+		project = "通用"
+	}
+
+	path := CoEvolutionDocPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	lockPath := path + ".lock"
+	err := withFileLock(lockPath, func() error {
+		existing, _ := os.ReadFile(path)
+		var b strings.Builder
+		if len(existing) == 0 {
+			b.WriteString("# RexHarness 人机双向协同档案（CO_EVOLUTION）\n\n")
+			b.WriteString("> 仅存放「开单习惯、协同避坑、拓展 Know-How」，供 `#00` 总控在开启新大需求前提醒对齐，**不注入普通子助手任务书**。\n\n")
+		} else {
+			b.Write(existing)
+			if !strings.HasSuffix(string(existing), "\n") {
+				b.WriteString("\n")
+			}
+		}
+		fmt.Fprintf(&b, "- **%s** · `[%s]` · `%s`：%s\n", time.Now().Format("2006-01-02"), kind, project, note)
+		return atomicWriteFile(path, []byte(b.String()), 0o644)
+	})
+	return path, err
 }
 
 // resolveSelfRepoDir locates the local RexHarness source repository via REX_HARNESS_REPO

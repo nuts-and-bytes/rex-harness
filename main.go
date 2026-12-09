@@ -284,6 +284,19 @@ func runSuperAgentCLI(args []string) {
 			}
 			out, _ := json.MarshalIndent(res, "", "  ")
 			fmt.Println(string(out))
+		case "co-evolve":
+			fs := flag.NewFlagSet("flywheel co-evolve", flag.ExitOnError)
+			kind := fs.String("kind", "开单习惯", "category: 开单习惯 | know-how | 协同避坑")
+			proj := fs.String("project", "", "project name")
+			note := fs.String("note", "", "concise takeaway to persist in CO_EVOLUTION.md")
+			_ = fs.Parse(subArgs)
+			docPath, err := superagent.AppendCoEvolutionNote(*kind, *proj, *note)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "co-evolve failed: %v\n", err)
+				os.Exit(1)
+			}
+			out, _ := json.MarshalIndent(map[string]any{"ok": true, "path": docPath, "kind": *kind, "project": *proj}, "", "  ")
+			fmt.Println(string(out))
 		case "rollback":
 			restored, err := superagent.RollbackSelfEvolutionBinary()
 			if err != nil {

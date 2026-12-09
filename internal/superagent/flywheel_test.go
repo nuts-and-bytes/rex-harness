@@ -348,8 +348,10 @@ func TestProactiveDiscoveryPulseConditionsAndCooldown(t *testing.T) {
 	if !ok || proj != "humandata-club" || doneID != "w-done-60" ||
 		!strings.Contains(prompt, "人机双向复盘") ||
 		!strings.Contains(prompt, "给老板的协同反馈") ||
-		!strings.Contains(prompt, "拓展 Know-How") {
-		t.Fatalf("expected co-evolution proactive discovery prompt, got ok=%v proj=%q doneID=%q prompt=%q", ok, proj, doneID, prompt)
+		!strings.Contains(prompt, "拓展 Know-How") ||
+		!strings.Contains(prompt, "4路分流落地清单") ||
+		!strings.Contains(prompt, "co-evolve") {
+		t.Fatalf("expected co-evolution proactive discovery prompt with 4-way routing, got ok=%v proj=%q doneID=%q prompt=%q", ok, proj, doneID, prompt)
 	}
 
 	// Record milestone + cooldown -> should NOT fire again for the same milestone

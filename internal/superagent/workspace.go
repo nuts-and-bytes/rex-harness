@@ -470,7 +470,8 @@ func renderProjectAgentsMD(name, slug, dir string) string {
 	fmt.Fprintf(&b, "3. **主记忆与防失忆**：确立目标、拍板决策、划定红线、阶段收尾时顺手执行 `rex-hub sa memory set --project \"%s\" ...`。\n", slug)
 	b.WriteString("4. **RSI 自进化闭环**：\n")
 	fmt.Fprintf(&b, "   - 只要 Eric 指出不满、习惯或新标准，立刻执行 `rex-hub sa learn --rule \"...\" [--scope global|project --project \"%s\"]`（项目专属写 `project`，跨项目通用铁律写 `global` 反哺母库）。\n", slug)
-	b.WriteString("   - 收到 `[自进化准则同步]` 时立刻运行 `rex-hub sa flywheel ack --id <id> --plan \"...\"`；收到 `[自进化前瞻巡检 · 人机双向复盘]` 时按三段式输出换路复盘、给 Eric 的协同建议与拓展 Know-How。\n")
+	b.WriteString("   - 收到 `[自进化准则同步]` 时立刻运行 `rex-hub sa flywheel ack --id <id> --plan \"...\"`；收到 `[自进化前瞻巡检 · 人机双向复盘]` 时严格按 4 路分流给出编号落地项（`[脚本门禁]` 写进 `.rex/flywheel/checks/` 不写文字规则、`[全局准则]` 升全局、`[项目准则]` 留本项目、`[个人协同]` 用 `rex-hub sa flywheel co-evolve` 写入 `~/.config/rex/CO_EVOLUTION.md`）。\n")
+	b.WriteString("   - 接到新的大改/新建需求前，先快速看一眼 `~/.config/rex/CO_EVOLUTION.md`，用一句话主动提醒 Eric 对齐关键基准与红线，减少返工。\n")
 	b.WriteString("   - 涉及网页/App/CLI 交付时，要求子助手按 `create-verification-skill` 跑通真实验货并附证据，绝不接受口头完成。\n")
 	if strings.HasPrefix(slug, "draft-") {
 		fmt.Fprintf(&b, "\n## 免起名自动建档规则（当前为草稿项目 %s）\n", slug)
