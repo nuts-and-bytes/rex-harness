@@ -1,0 +1,51 @@
+#!/usr/bin/env zsh
+# Rex + Super-Agent 日常高频快捷键与项目命令速查卡（按 q 关闭）
+
+cat <<'CARD' | less -R -P " 按 q 关闭速查卡 · ↑↓ 滚轮可翻页 "
+
+  [1;34m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m
+  [1m  ⚡ Rex + Super-Agent 全量快捷键与项目文件夹速查卡[0m
+  [2m  呼出本卡：Cmd + Option + /    关闭：按 q    项目根目录：~/RexProjects[0m
+  [1;34m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━[0m
+
+  [1;34m【一】项目文件夹管理（隔离 .rex/ + 共享跨项目 RSI 母库）[0m
+  [1mCmd + Option + N[0m                            一键新建隔离项目并直接开聊（聊完第一句自动起名）
+  [1mCmd + Option + K[0m                            挂回/打开当前项目固定「中控室」标签页
+  [1mrex-project ls[0m                              查看所有项目文件夹及状态（进行中 / 已归档）
+  [1mrex-project new [名] [--desc "说明"][0m         新建干净隔离项目（建 .rex/ + .agents/skills/ + AGENTS.md）
+  [1mrex-project init --dir <路径> --name <名>[0m    把已有代码目录接入项目文件夹管理
+  [1mrex-project open <部分字符>[0m                  模糊匹配进项目（如 human / hc），拉起会话并恢复 agy 对话
+  [1mrex-project close <部分字符>[0m                 合上项目归档并停监督员释放内存（随时可再 open 续跑）
+  [1mrex-project rename <新名> [--desc "说明"][0m    重命名当前项目并同步改 Rex 分组与标签页
+  [1mrex-project bind <部分字符> <agy对话ID>[0m      绑定已有 agy 历史对话，下次 open 自动 --resume
+
+  [1;34m【二】Harness 角色模板与任务单（Multica / Verifier 能力）[0m
+  [1mrex-hub sa profiles[0m                         查看全部可复用专家角色模板（backend-coder / frontend-polish 等）
+  [1mrex-hub sa task ls[0m                          查看当前项目机器可读任务单（同步落盘 .rex/TASKS.md）
+  [1mrex-hub sa adapters[0m                         查看已接入的 CLI 引擎适配器与结构化回执通道
+
+  [1;34m【三】分屏切换与看长输出[0m
+  [1mCmd + Option + 方向键[0m                        在左 / 右 / 上 / 下窗格间秒切光标
+  [1mCmd + Shift + Enter[0m                         一键放大当前窗格全屏，再按还原
+  [1mCmd + D / Cmd + Shift + D[0m                   向右 / 向下新开一个分屏
+  [1mCmd + Option + =[0m                            一键把所有分屏重新均分整齐
+  [1mCmd + W[0m                                     关闭当前临时窗格
+
+  [1;34m【四】悬浮工具、状态监控与保活[0m
+  [1mCmd + Option + M[0m                            打开 Rex Session Hub（悬浮管理 AGY / Codex 会话）
+  [1mCmd + Option + Shift + M[0m                    停靠左侧项目与会话栏
+  [1mCmd + Option + F[0m                            呼出悬浮临时终端（不打乱底下布局）
+  [1mCmd + Option + S[0m                            开关侧边栏 Agent 活动状态监控
+  [1mCmd + Option + /[0m                            呼出本快捷键速查卡
+  [1mCmd + Shift + P[0m                             打开 Rex 命令面板（搜所有功能 / 切主题）
+  [1mCmd + Q / Cmd + H[0m                           退出或隐藏窗口（后台 Agent 全保活）
+
+  [1;34m【五】输入与复制[0m
+  [1mCtrl + C[0m                                    立刻打断卡住的命令（连按两次退出 CLI）
+  [1mCtrl + A / Ctrl + E[0m                         在长输入里瞬间跳到行首 / 行尾
+  [1mCtrl + U[0m                                    一键清空当前整行输入
+  [1mCtrl + R[0m                                    模糊搜索历史敲过的命令
+  [1m鼠标拖选文字[0m                                 自动复制，拖完直接 Cmd + V 粘贴
+
+  [2m  编辑本卡：~/.local/bin/rex-cheatsheet  |  键位：~/.config/rex/init.lua[0m
+CARD

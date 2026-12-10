@@ -15,10 +15,11 @@ install: build
 	mkdir -p $(PREFIX)
 	install -m 0755 $(BINARY) $(PREFIX)/rex-harness
 	ln -sf $(PREFIX)/rex-harness $(PREFIX)/rex-hub
-	@if [ ! -f $(PREFIX)/rex-super ]; then \
-		install -m 0755 scripts/rex-super $(PREFIX)/rex-super; \
-	fi
-	@echo "Installed rex-harness (and rex-hub alias) to $(PREFIX)"
+	install -m 0755 scripts/rex-super $(PREFIX)/rex-super
+	install -m 0755 scripts/rex-project $(PREFIX)/rex-project
+	install -m 0755 scripts/rex-control-tab $(PREFIX)/rex-control-tab
+	install -m 0755 scripts/rex-cheatsheet $(PREFIX)/rex-cheatsheet
+	@echo "Installed rex-harness, rex-hub, rex-super, rex-project, rex-control-tab, rex-cheatsheet to $(PREFIX)"
 
 clean:
 	rm -f $(BINARY) rex-hub-candidate

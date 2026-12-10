@@ -1,0 +1,4 @@
+#!/usr/bin/env zsh
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+exec rex-hub project "$@"

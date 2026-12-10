@@ -1,0 +1,64 @@
+#!/usr/bin/env zsh
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+
+# Detect current active session from Rex client or REX_SESSION
+INFO=$(python3 - <<'PY'
+import json, os, subprocess
+
+sess_id = os.environ.get("REX_SESSION", "")
+sess_label = ""
+
+try:
+    clients = json.loads(subprocess.check_output(["rex", "client", "ls", "--json"], text=True)).get("clients", [])
+    app_clients = [c for c in clients if c.get("info", {}).get("kind") == "app" and c.get("connection_state") == "connected"]
+    if not sess_id and app_clients:
+        # Fallback: inspect sessions
+        sess_id = app_clients[-1].get("focused_session_id") or app_clients[-1].get("session_id") or ""
+except Exception:
+    pass
+
+sessions = json.loads(subprocess.check_output(["rex", "ls", "--json"], text=True)).get("sessions", [])
+target = None
+if sess_id:
+    for s in sessions:
+        if s.get("session_id") == sess_id:
+            target = s
+            break
+if target is None:
+    for s in sessions:
+        if str(s.get("label", "")).startswith("sa-"):
+            target = s
+            break
+if target is None and sessions:
+    target = sessions[0]
+
+if target:
+    print(target.get("session_id", "") + "|" + target.get("label", ""))
+PY
+)
+
+SESS_ID="${INFO%%|*}"
+SESS_LABEL="${INFO#*|}"
+if [[ -z "$SESS_ID" ]]; then
+  echo "未找到活跃的 Rex 会话" >&2
+  exit 1
+fi
+
+TITLE="◎ 石头的中控室"
+WS_DIR=""
+if [[ "$SESS_LABEL" == sa-* ]]; then
+  SLUG="${SESS_LABEL#sa-}"
+  WS_DIR=$(rex-hub project path "$SLUG" 2>/dev/null || true)
+  TITLE="◎ 中控室 · $SLUG"
+fi
+
+if [[ -n "$WS_DIR" && -d "$WS_DIR" ]]; then
+  WIN=$(rex run -s "$SESS_ID" --interactive --json -- env "REX_WORKSPACE=$WS_DIR" "$HOME/.local/bin/rex-hub" --control 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('window_id',''))" 2>/dev/null || true)
+else
+  WIN=$(rex run -s "$SESS_ID" --interactive --json -- "$HOME/.local/bin/rex-hub" --control 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('window_id',''))" 2>/dev/null || true)
+fi
+
+if [[ -n "$WIN" ]]; then
+  rex window rename -s "$SESS_ID" "$WIN" "$TITLE" >/dev/null 2>&1 || true
+fi
