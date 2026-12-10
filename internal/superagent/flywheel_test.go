@@ -278,10 +278,21 @@ func TestObserveImplicitFeedbackFiltersOneOffSteers(t *testing.T) {
 		}
 	}
 
-	// Genuine reusable quality/workflow rules must still be learned
+	// Human-curated RSI: corrective_steer logs a candidate_rule friction without auto-mutating active rules
 	reusable := r.ObserveImplicitFeedback("corrective_steer", "humandata-club", "#60", "以后所有项目生成图解时严禁使用低清缩略图拉伸，必须直出 2x 高清资源")
-	if reusable == nil || reusable.Scope != "global" {
-		t.Fatalf("expected genuine global reusable rule to be learned, got %+v", reusable)
+	if reusable != nil {
+		t.Fatalf("expected corrective_steer to log candidate_rule instead of silently adding active rule, got %+v", reusable)
+	}
+	led := r.LoadFlywheel()
+	foundCand := false
+	for _, fr := range led.Frictions {
+		if fr.Kind == "candidate_rule" && strings.Contains(fr.Detail, "低清缩略图") {
+			foundCand = true
+			break
+		}
+	}
+	if !foundCand {
+		t.Fatalf("expected candidate_rule friction to be logged for human curation, got %+v", led.Frictions)
 	}
 }
 

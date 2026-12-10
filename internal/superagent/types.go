@@ -63,6 +63,9 @@ type WorkerTask struct {
 	Worktree            bool         `json:"worktree,omitempty"`
 	WorktreePath        string       `json:"worktree_path,omitempty"`
 	WorktreeBranch      string       `json:"worktree_branch,omitempty"`
+	Profile             string       `json:"profile,omitempty"`
+	VerifyCmd           string       `json:"verify_cmd,omitempty"`
+	TaskID              string       `json:"task_id,omitempty"`
 	SteerCount          int          `json:"steer_count,omitempty"`
 	RetryCount          int          `json:"retry_count,omitempty"`
 	GateBounceCount     int          `json:"gate_bounce_count,omitempty"`

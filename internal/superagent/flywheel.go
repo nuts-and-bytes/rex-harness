@@ -630,6 +630,25 @@ func (r *Runtime) ObserveImplicitFeedback(channel, project, workerCode, rawText 
 		scope = "global"
 	}
 
+	// Human-curated RSI: corrective steers & one-off decisions are logged as candidate frictions
+	// for periodic human curation instead of silently mutating active text rules.
+	// Only explicit artifact quality revisions (`artifact_revision`) auto-persist as project guardrails.
+	if channel != "artifact_revision" {
+		_, _ = r.saveFlywheel(func(led *FlywheelLedger) error {
+			led.Frictions = append(led.Frictions, FrictionRecord{
+				ID:         newID("fric"),
+				Time:       time.Now(),
+				Project:    project,
+				WorkerCode: workerCode,
+				Kind:       "candidate_rule",
+				Detail:     fmt.Sprintf("待人工精选候选（%s）：%s", prefixLabel, clean),
+				Action:     "已记入候选项，未自动写入规则库（可定期精选决定写入脚本门禁或规则）",
+			})
+			return nil
+		})
+		return nil
+	}
+
 	learned, _, err := r.LearnRule(LearnRequest{
 		Scope:           scope,
 		Project:         project,
@@ -1089,6 +1108,21 @@ func (r *Runtime) ValidateCompletionGate(w WorkerTask, req ReportRequest) (passe
 				reason := fmt.Sprintf("交付的本地服务链接返回异常状态码 HTTP %d：%s", resp.StatusCode, art)
 				r.recordCompletionFitness(w, false, reason)
 				return false, reason
+			}
+		}
+	}
+
+	// 4. Deterministic Verifier Gate ("Write Verifiers, Not Just Prompts"):
+	// Execute explicit VerifyCmd or project-local verify-*.{sh,py} scripts and bounce raw stderr on failure.
+	if !req.SkipVerify {
+		vrep := r.RunCompletionVerifiers(w)
+		if !vrep.Passed {
+			for _, vr := range vrep.Results {
+				if !vr.Passed {
+					reason := fmt.Sprintf("确定性 Verifier [%s] 失败 (exit=%d)：%s", vr.Name, vr.ExitCode, vr.Output)
+					r.recordCompletionFitness(w, false, reason)
+					return false, reason
+				}
 			}
 		}
 	}

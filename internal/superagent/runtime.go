@@ -255,6 +255,9 @@ type DispatchRequest struct {
 	PeerWith  string   `json:"peer_with,omitempty"`
 	DependsOn []string `json:"depends_on,omitempty"`
 	Worktree  bool     `json:"worktree,omitempty"`
+	Profile   string   `json:"profile,omitempty"`
+	VerifyCmd string   `json:"verify_cmd,omitempty"`
+	TaskID    string   `json:"task_id,omitempty"`
 }
 
 func (r *Runtime) countActiveWorkersLocked(live map[string]string) (total int, agyCnt int) {
@@ -362,8 +365,36 @@ func (r *Runtime) DispatchWorker(req DispatchRequest) (WorkerTask, error) {
 		cwd = filepath.Join(home, cwd[2:])
 	}
 
+	// Apply reusable Agent Profile defaults (Agent × Runtime × Run decoupling)
+	profileName := strings.TrimSpace(req.Profile)
+	verifyCmd := strings.TrimSpace(req.VerifyCmd)
+	taskBody := strings.TrimSpace(req.Task)
+	if profileName != "" {
+		if prof, ok := ResolveAgentProfile(profileName); ok {
+			if strings.TrimSpace(req.Agent) == "" || strings.EqualFold(req.Agent, "codex") {
+				if prof.Agent != "" {
+					req.Agent = prof.Agent
+				}
+			}
+			if strings.TrimSpace(req.Role) == "" || req.Role == "执行专员" {
+				if prof.Role != "" {
+					req.Role = prof.Role
+				}
+			}
+			if !req.Worktree && prof.Worktree {
+				req.Worktree = true
+			}
+			if verifyCmd == "" && prof.VerifyCmd != "" {
+				verifyCmd = prof.VerifyCmd
+			}
+			if prof.SystemPrompt != "" {
+				taskBody = fmt.Sprintf("【角色模板 %s】%s\n%s", prof.Name, prof.SystemPrompt, taskBody)
+			}
+		}
+	}
+
 	ag := strings.ToLower(strings.TrimSpace(req.Agent))
-	if ag != "codex" && ag != "agy" && ag != "grok" {
+	if ag != "codex" && ag != "agy" && ag != "grok" && ag != "claude" {
 		ag = "codex"
 	}
 
@@ -401,13 +432,19 @@ func (r *Runtime) DispatchWorker(req DispatchRequest) (WorkerTask, error) {
 		Role:      role,
 		Agent:     ag,
 		Project:   proj,
-		Task:      strings.TrimSpace(req.Task),
+		Task:      taskBody,
 		Cwd:       cwd,
 		PeerWith:  strings.TrimSpace(req.PeerWith),
 		DependsOn: deps,
 		Worktree:  req.Worktree,
+		Profile:   profileName,
+		VerifyCmd: verifyCmd,
+		TaskID:    strings.TrimSpace(req.TaskID),
 		CreatedAt: now,
 		UpdatedAt: now,
+	}
+	if w.TaskID != "" {
+		_, _ = r.UpdateTaskStatus(w.TaskID, "in_progress", w.Codename, "")
 	}
 
 	// Seamless pipeline queueing when tiered concurrency cap is full or waiting on dependencies
@@ -828,12 +865,13 @@ func (r *Runtime) reserveQueuedWorkers(live map[string]string, now time.Time) ([
 }
 
 type ReportRequest struct {
-	WorkerID  string    `json:"worker_id"`
-	Kind      EventKind `json:"kind"` // progress | decision_needed | completed | failed
-	Stage     string    `json:"stage,omitempty"`
-	Skills    []string  `json:"skills,omitempty"`
-	Summary   string    `json:"summary"`
-	Artifacts []string  `json:"artifacts,omitempty"`
+	WorkerID   string    `json:"worker_id"`
+	Kind       EventKind `json:"kind"` // progress | decision_needed | completed | failed
+	Stage      string    `json:"stage,omitempty"`
+	Skills     []string  `json:"skills,omitempty"`
+	Summary    string    `json:"summary"`
+	Artifacts  []string  `json:"artifacts,omitempty"`
+	SkipVerify bool      `json:"skip_verify,omitempty"`
 }
 
 // ReportEvent processes a Worker event, updates Control Room, and wakes up the Router pane
@@ -966,6 +1004,9 @@ func (r *Runtime) reportEvent(req ReportRequest, expectedRunningBlock string) (B
 		w.Stage = "验证收尾"
 		w.DecisionNeeded = ""
 		canvasStatus = canvas.StatusDone
+		if w.TaskID != "" {
+			_, _ = r.UpdateTaskStatus(w.TaskID, "verified", w.Codename, w.Summary)
+		}
 	case EventFailed:
 		w.Status = WorkerFailed
 		canvasStatus = canvas.StatusWaiting

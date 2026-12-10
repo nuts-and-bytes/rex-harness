@@ -112,6 +112,9 @@ func runSuperAgentCLI(args []string) {
 		peer := fs.String("peer", "", "optional partner worker codename for 2-agent collaboration (max 3 rounds)")
 		after := fs.String("after", "", "optional comma-separated upstream dependency codenames, e.g. #01,#02")
 		worktree := fs.Bool("worktree", false, "create an isolated git worktree under .worktrees/ for conflict-free parallel coding")
+		profile := fs.String("profile", "", "optional reusable agent profile (e.g. backend-coder, frontend-polish, verifier, researcher)")
+		verify := fs.String("verify", "", "optional deterministic verifier command run at completion gate (e.g. 'go test ./...')")
+		taskID := fs.String("task-id", "", "optional TaskBoard item ID (e.g. T-01) linked to this worker")
 		_ = fs.Parse(rest)
 		if strings.TrimSpace(*task) == "" {
 			fmt.Fprintln(os.Stderr, "error: --task is required")
@@ -134,6 +137,9 @@ func runSuperAgentCLI(args []string) {
 			PeerWith:  *peer,
 			DependsOn: deps,
 			Worktree:  *worktree,
+			Profile:   *profile,
+			VerifyCmd: *verify,
+			TaskID:    *taskID,
 		}
 		wt, err := rt.DispatchWorker(req)
 		if err != nil {
@@ -142,6 +148,72 @@ func runSuperAgentCLI(args []string) {
 		}
 		out, _ := json.MarshalIndent(wt, "", "  ")
 		fmt.Println(string(out))
+
+	case "profiles":
+		profiles := superagent.ListAgentProfiles()
+		out, _ := json.MarshalIndent(profiles, "", "  ")
+		fmt.Println(string(out))
+
+	case "adapters":
+		var items []map[string]any
+		for _, ad := range superagent.ListAgentAdapters() {
+			items = append(items, map[string]any{
+				"name":               ad.Name(),
+				"completion_channel": ad.CompletionChannel(),
+				"supports_worktree":  ad.SupportsWorktree(),
+			})
+		}
+		out, _ := json.MarshalIndent(items, "", "  ")
+		fmt.Println(string(out))
+
+	case "task":
+		sub := "ls"
+		var subArgs []string
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			sub = rest[0]
+			subArgs = rest[1:]
+		} else {
+			subArgs = rest
+		}
+		switch sub {
+		case "add":
+			fs := flag.NewFlagSet("task add", flag.ExitOnError)
+			title := fs.String("title", "", "task title")
+			proj := fs.String("project", "", "project name")
+			acc := fs.String("acceptance", "", "explicit acceptance criteria")
+			prof := fs.String("profile", "", "recommended agent profile")
+			verify := fs.String("verify", "", "deterministic verifier command")
+			_ = fs.Parse(subArgs)
+			created, err := rt.AddTask(superagent.TaskItem{
+				Project:    *proj,
+				Title:      *title,
+				Acceptance: *acc,
+				Profile:    *prof,
+				VerifyCmd:  *verify,
+			})
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "task add failed: %v\n", err)
+				os.Exit(1)
+			}
+			out, _ := json.MarshalIndent(created, "", "  ")
+			fmt.Println(string(out))
+		case "done":
+			fs := flag.NewFlagSet("task done", flag.ExitOnError)
+			id := fs.String("id", "", "task ID e.g. T-01")
+			ev := fs.String("evidence", "", "verification evidence")
+			_ = fs.Parse(subArgs)
+			updated, err := rt.UpdateTaskStatus(*id, "verified", "", *ev)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "task done failed: %v\n", err)
+				os.Exit(1)
+			}
+			out, _ := json.MarshalIndent(updated, "", "  ")
+			fmt.Println(string(out))
+		default:
+			tb := rt.LoadTaskBoard()
+			out, _ := json.MarshalIndent(tb, "", "  ")
+			fmt.Println(string(out))
+		}
 
 	case "queue":
 		q := rt.ListQueuedWorkers()

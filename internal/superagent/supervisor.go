@@ -175,8 +175,9 @@ func (r *Runtime) RunSupervisorLoop() error {
 			lastHealthError = healthError
 		}
 
-		// Stop receipts can be committed to disk even when Rex is temporarily unreachable.
+		// Stop receipts & structured result files can be committed to disk even when Rex is temporarily unreachable.
 		safeRun("processCodexCompletions", r.processCodexCompletions)
+		safeRun("processStructuredResults", r.processStructuredResults)
 		if probeErr != nil {
 			r.mu.Lock()
 			clear(r.workerPaneMisses)
