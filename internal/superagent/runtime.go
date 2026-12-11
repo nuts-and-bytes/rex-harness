@@ -664,7 +664,7 @@ func (r *Runtime) launchReservedWorker(w WorkerTask, depContext string, fromQueu
 			" 3. 推进到关键一步时可轻量同步：rex-hub sa report --worker %s --kind progress --stage \"执行交付\" --summary \"一句大白话进展\"。"+
 			" 4. 遇到必须由老板拿主意的事（权限/不可逆操作/方向二选一），立刻发消息并停下来等：rex-hub sa report --worker %s --kind decision_needed --summary \"用大白话说清要定什么、给出推荐选项\"。"+
 			" 5. 交付前必须自验（快速省内存原则）：涉及可运行的网页/App/CLI/接口项目时，严禁口头宣称做好，必须像真实用户一样跑通验货并留证据——优先先跑零浏览器 HTTP/脚本快检（状态码/接口/断链）；需要浏览器渲染或截图验货时，严禁并发拉起多个 Chrome，强制单实例串行（Playwright 必须传 --workers=1，自定义脚本只开 1 个 headless browser 复用多个 page 顺序跑完并在 finally 关闭）。项目已有 verify-* 技能就直接执行；若是核心可运行项目且尚无验货套件，按 ~/.agents/skills/create-verification-skill/SKILL.md 建立并实跑一次后再交卷。"+
-			" 6. 自验通过后务必发一条收尾消息：rex-hub sa report --worker %s --kind completed --summary \"用一两句大白话说清做好了什么、验货证据与结果路径\"。%s",
+			" 6. 自验通过后务必发一条收尾消息：rex-hub sa report --worker %s --kind completed --summary \"结果/改动/验证证据 + 没做完或没把握(无则写无) + 需接手项(无则写无)\"（严禁报喜不报忧）。%s",
 		w.Codename, w.Role, w.ID, w.Project, w.Task, upstreamHint, worktreeHint, evolutionHint, w.Project, w.ID, w.ID, w.ID, peerHint,
 	)
 	if w.Agent == "codex" {

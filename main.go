@@ -149,6 +149,51 @@ func runSuperAgentCLI(args []string) {
 		out, _ := json.MarshalIndent(wt, "", "  ")
 		fmt.Println(string(out))
 
+	case "scenes":
+		scenes := superagent.ListCollaborationScenes()
+		out, _ := json.MarshalIndent(scenes, "", "  ")
+		fmt.Println(string(out))
+
+	case "discover":
+		clis := superagent.DiscoverLocalAgents()
+		out, _ := json.MarshalIndent(clis, "", "  ")
+		fmt.Println(string(out))
+
+	case "cast":
+		fs := flag.NewFlagSet("cast", flag.ExitOnError)
+		scene := ""
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			scene = rest[0]
+			rest = rest[1:]
+		}
+		to := fs.String("to", "", "target CLI engine (e.g. codex, agy, claude; auto-selected from scene prefer if empty)")
+		me := fs.String("me", "", "caller engine name to avoid calling self")
+		cwd := fs.String("cwd", "", "working directory (used for git diff & read-only context)")
+		task := fs.String("task", "", "question, plan, or change goal")
+		round := fs.Int("round", 1, "consultation round (capped by scene max_rounds)")
+		_ = fs.Parse(rest)
+		if scene == "" && fs.NArg() > 0 {
+			scene = fs.Arg(0)
+		}
+		if strings.TrimSpace(*task) == "" {
+			fmt.Fprintln(os.Stderr, "用法: rex-hub sa cast <review|plan|check|ask> --cwd <目录> --task \"<内容>\" [--to codex] [--round 1]")
+			os.Exit(1)
+		}
+		res, err := superagent.RunFastCast(superagent.CastRequest{
+			Scene: scene,
+			To:    *to,
+			Me:    *me,
+			Cwd:   *cwd,
+			Task:  *task,
+			Round: *round,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "cast failed: %v\n", err)
+			os.Exit(1)
+		}
+		out, _ := json.MarshalIndent(res, "", "  ")
+		fmt.Println(string(out))
+
 	case "profiles":
 		profiles := superagent.ListAgentProfiles()
 		out, _ := json.MarshalIndent(profiles, "", "  ")
